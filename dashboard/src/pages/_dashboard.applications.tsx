@@ -45,7 +45,7 @@ export default function ApplicationsPage() {
     if (!approving) return
     const parsedDeviceLimit = Number.parseInt(deviceLimit, 10)
     const parsedExpireDays = Number.parseInt(expireDays, 10)
-    if (!Number.isInteger(parsedDeviceLimit) || parsedDeviceLimit < 1 || !Number.isInteger(parsedExpireDays) || parsedExpireDays < 1) {
+    if (!Number.isInteger(parsedDeviceLimit) || parsedDeviceLimit < 0 || !Number.isInteger(parsedExpireDays) || parsedExpireDays < 0) {
       toast.error(t('applications.invalidApproveInput'))
       return
     }
@@ -186,11 +186,13 @@ export default function ApplicationsPage() {
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label htmlFor="approve-device-limit">{t('applications.deviceLimit')}</Label>
-              <Input id="approve-device-limit" type="number" min={1} step={1} inputMode="numeric" value={deviceLimit} onChange={event => setDeviceLimit(event.target.value)} />
+              <Input id="approve-device-limit" type="number" min={0} step={1} inputMode="numeric" value={deviceLimit} onChange={event => setDeviceLimit(event.target.value)} />
+              <p className="text-muted-foreground text-xs">{t('applications.deviceLimitHint')}</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="approve-expire-days">{t('applications.expireDays')}</Label>
-              <Input id="approve-expire-days" type="number" min={1} step={1} inputMode="numeric" value={expireDays} onChange={event => setExpireDays(event.target.value)} />
+              <Input id="approve-expire-days" type="number" min={0} step={1} inputMode="numeric" value={expireDays} onChange={event => setExpireDays(event.target.value)} />
+              <p className="text-muted-foreground text-xs">{t('applications.expireDaysHint')}</p>
             </div>
           </div>
           <DialogFooter>

@@ -37,8 +37,9 @@ class DeviceCreate(BaseModel):
 
 
 class ApprovePayload(BaseModel):
-    device_limit: int | None = Field(default=None, ge=1, le=100)
-    expire_days: int | None = Field(default=None, ge=1, le=3650)
+    # 0 = unlimited devices / never expires; omitted = defaults (3 / 30 days).
+    device_limit: int | None = Field(default=None, ge=0, le=100)
+    expire_days: int | None = Field(default=None, ge=0, le=3650)
 
 
 class PortalUserUpdate(BaseModel):

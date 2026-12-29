@@ -258,7 +258,7 @@ class ApplyOperation(BaseOperation):
         new_user = UserCreate(
             username=username,
             status=UserStatus.active,
-            expire=portal.expire if portal.expire else 0,
+            expire=portal.expire,  # None = never expires
             data_limit=int(portal.data_limit or 0),
             group_ids=group_ids,
             note=f"portal:{portal.id} {portal.name}"[:500],
@@ -378,7 +378,7 @@ class ApplyOperation(BaseOperation):
         if portal.status == PortalUserStatus.disabled:
             raise HTTPException(status_code=403, detail="Portal user is disabled")
         slots = await self._slots(db, portal.id)
-        if len(slots) >= portal.device_limit:
+        if portal.device_limit and len(slots) >= portal.device_limit:  # 0 = unlimited
             raise HTTPException(status_code=400, detail="Device limit reached")
         admin = await self._owner_admin(db)
         if admin is None:
@@ -473,8 +473,10 @@ class ApplyOperation(BaseOperation):
             raise HTTPException(status_code=404, detail="Application not found")
         if app_row.status != ApplicationStatus.pending:
             raise HTTPException(status_code=400, detail="Application already reviewed")
-        device_limit = payload.device_limit if payload and payload.device_limit else DEFAULT_DEVICE_LIMIT
-        expire_days = payload.expire_days if payload and payload.expire_days else DEFAULT_EXPIRE_DAYS
+        # 0 is meaningful (unlimited / never expires); only None means default.
+        device_limit = payload.device_limit if payload and payload.device_limit is not None else DEFAULT_DEVICE_LIMIT
+        expire_days = payload.expire_days if payload and payload.expire_days is not None else DEFAULT_EXPIRE_DAYS
+        expire_at = dt.now(UTC) + td(days=int(expire_days)) if int(expire_days) > 0 else None
         if not await self._group_ids(db):
             raise HTTPException(status_code=400, detail="No available group for new device")
         token = await self.portal_token_for(app_row.query_code)
@@ -487,8 +489,8 @@ class ApplyOperation(BaseOperation):
         ).scalars().first()
         if existing is not None:
             portal = existing
-            portal.device_limit = max(1, int(device_limit))
-            portal.expire = dt.now(UTC) + td(days=int(expire_days))
+            portal.device_limit = int(device_limit)
+            portal.expire = expire_at
             portal.status = PortalUserStatus.active
             await db.commit()
             await db.refresh(portal)
@@ -510,8 +512,8 @@ class ApplyOperation(BaseOperation):
             name=app_row.name,
             contact=app_row.contact,
             access_token_hash=self._token_hash(token),
-            device_limit=max(1, int(device_limit)),
-            expire=dt.now(UTC) + td(days=int(expire_days)),
+            device_limit=int(device_limit),
+            expire=expire_at,
             data_limit=0,
             status=PortalUserStatus.active,
         )

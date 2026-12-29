@@ -142,10 +142,10 @@ async function load(){
   $("title").textContent = d.name + " 的设备";
   if(d.status === "disabled") $("subtitle").textContent = "账号已停用，如需恢复请联系管理员";
   $("stats").hidden = false;
-  $("stDevices").textContent = d.devices.length + " / " + d.device_limit;
+  $("stDevices").textContent = d.devices.length + " / " + (d.device_limit ? d.device_limit : "不限");
   $("stBar").style.width = (d.device_limit ? Math.min(100, d.devices.length / d.device_limit * 100) : 0) + "%";
   $("stTraffic").textContent = fmtBytes(d.devices.reduce((s, x) => s + (x.used_traffic || 0), 0));
-  $("stExpire").textContent = fmtDate(d.expire);
+  $("stExpire").textContent = d.expire ? fmtDate(d.expire) : "永不过期";
 
   const box = $("devices"); box.innerHTML = "";
   if(!d.devices.length){
@@ -184,11 +184,12 @@ async function load(){
     box.appendChild(el);
   });
 
-  const full = d.devices.length >= d.device_limit;
+  const full = d.device_limit > 0 && d.devices.length >= d.device_limit;
   $("add").disabled = full || d.status === "disabled";
   $("addDesc").textContent = d.status === "disabled" ? "账号已停用，不能添加设备。"
     : full ? "设备已达上限（" + d.device_limit + " 台），移除一台后可再添加，或联系管理员调整上限。"
-    : "给新设备起个名字，生成专属订阅链接。还可添加 " + (d.device_limit - d.devices.length) + " 台。";
+    : d.device_limit ? "给新设备起个名字，生成专属订阅链接。还可添加 " + (d.device_limit - d.devices.length) + " 台。"
+    : "给新设备起个名字，生成专属订阅链接。设备数量不限。";
 }
 $("add").onclick = async () => {
   const btn = $("add"); btn.disabled = true; msg.className = "msg";

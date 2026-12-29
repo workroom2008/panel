@@ -74,17 +74,19 @@ export default function PortalUsersPage() {
 
   const editingDeviceCount = editing?.devices.length ?? 0
   const parsedEditingLimit = Number.parseInt(deviceLimit, 10)
-  const limitBelowDeviceCount = editing !== null && Number.isInteger(parsedEditingLimit) && parsedEditingLimit < editingDeviceCount
+  const limitBelowDeviceCount = editing !== null && Number.isInteger(parsedEditingLimit) && parsedEditingLimit > 0 && parsedEditingLimit < editingDeviceCount
 
   const handleSaveEdit = async () => {
     if (!editing) return
-    if (!Number.isInteger(parsedEditingLimit) || parsedEditingLimit < 1) {
+    if (!Number.isInteger(parsedEditingLimit) || parsedEditingLimit < 0) {
       toast.error(t('portalUsers.invalidDeviceLimit'))
       return
     }
     const payload: UpdatePortalUserPayload = {}
     if (parsedEditingLimit !== editing.device_limit) payload.device_limit = parsedEditingLimit
-    if (expireDate && expireDate !== initialExpireDate) {
+    if (!expireDate && initialExpireDate) {
+      payload.expire = null
+    } else if (expireDate && expireDate !== initialExpireDate) {
       // End of the chosen day in local time, sent as unix seconds. Only sent
       // when the date actually changed, so editing the device limit alone
       // never shifts the existing expiry.
@@ -179,7 +181,7 @@ export default function PortalUsersPage() {
               const expanded = expandedIds.has(user.id)
               const expireMs = portalDateToMs(user.expire)
               const isExpired = expireMs !== null && expireMs < Date.now()
-              const overLimit = user.devices.length > user.device_limit
+              const overLimit = user.device_limit > 0 && user.devices.length > user.device_limit
               return (
                 <Card key={user.id} className="overflow-hidden">
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
@@ -198,7 +200,7 @@ export default function PortalUsersPage() {
                       <span className="whitespace-nowrap">
                         <span className="text-muted-foreground">{t('portalUsers.devices')}: </span>
                         <Badge variant={overLimit ? 'red' : 'secondary'}>
-                          {user.devices.length} / {user.device_limit}
+                          {user.devices.length} / {user.device_limit > 0 ? user.device_limit : t('unlimited')}
                         </Badge>
                       </span>
                       <span className="whitespace-nowrap">
@@ -315,7 +317,8 @@ export default function PortalUsersPage() {
           <div className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="portal-device-limit">{t('applications.deviceLimit')}</Label>
-              <Input id="portal-device-limit" type="number" min={1} step={1} inputMode="numeric" value={deviceLimit} onChange={event => setDeviceLimit(event.target.value)} />
+              <Input id="portal-device-limit" type="number" min={0} step={1} inputMode="numeric" value={deviceLimit} onChange={event => setDeviceLimit(event.target.value)} />
+              <p className="text-muted-foreground text-xs">{t('applications.deviceLimitHint')}</p>
               {limitBelowDeviceCount ? (
                 <p className="flex items-start gap-1.5 text-sm text-amber-600 dark:text-amber-400">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -334,7 +337,7 @@ export default function PortalUsersPage() {
                   +90{t('portalUsers.days')}
                 </Button>
               </div>
-              {!expireDate ? <p className="text-muted-foreground text-sm">{t('portalUsers.noExpireHint')}</p> : null}
+              <p className="text-muted-foreground text-sm">{t(expireDate ? 'portalUsers.clearExpireHint' : 'portalUsers.noExpireHint')}</p>
             </div>
           </div>
           <DialogFooter>

@@ -69,7 +69,7 @@ export interface PortalUser {
 export interface UpdatePortalUserPayload {
   device_limit?: number
   /** Unix seconds, matching the PasarGuard user `expire` convention. */
-  expire?: number
+  expire?: number | null
   status?: string
 }
 
