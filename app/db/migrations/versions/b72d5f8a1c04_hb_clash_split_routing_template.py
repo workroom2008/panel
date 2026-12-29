@@ -185,6 +185,25 @@ rules:
   - DOMAIN-SUFFIX,xueshu.baidu.com,🎓学术网站
   - DOMAIN-SUFFIX,semanticscholar.org,🎓学术网站
   - DOMAIN-SUFFIX,researchgate.net,🎓学术网站
+  - DOMAIN-SUFFIX,telegram.org,选择节点
+  - DOMAIN-SUFFIX,t.me,选择节点
+  - DOMAIN-SUFFIX,telegram.me,选择节点
+  - DOMAIN-SUFFIX,tdesktop.com,选择节点
+  - DOMAIN-SUFFIX,telegra.ph,选择节点
+  - IP-CIDR,149.154.160.0/20,选择节点,no-resolve
+  - IP-CIDR,91.108.4.0/22,选择节点,no-resolve
+  - IP-CIDR,91.108.8.0/22,选择节点,no-resolve
+  - IP-CIDR,91.108.12.0/22,选择节点,no-resolve
+  - IP-CIDR,91.108.16.0/22,选择节点,no-resolve
+  - IP-CIDR,91.108.20.0/22,选择节点,no-resolve
+  - IP-CIDR,91.108.56.0/22,选择节点,no-resolve
+  - IP-CIDR,91.105.192.0/23,选择节点,no-resolve
+  - IP-CIDR,185.76.151.0/24,选择节点,no-resolve
+  - IP-CIDR6,2001:67c:4e8::/48,选择节点,no-resolve
+  - IP-CIDR6,2001:b28:f23c::/48,选择节点,no-resolve
+  - IP-CIDR6,2001:b28:f23d::/48,选择节点,no-resolve
+  - IP-CIDR6,2001:b28:f23f::/48,选择节点,no-resolve
+  - IP-CIDR6,2a0a:f280::/32,选择节点,no-resolve
   - RULE-SET,direct,🇨🇳国内网站
   - RULE-SET,cncidr,🇨🇳国内网站,no-resolve
   - GEOIP,CN,🇨🇳国内网站,no-resolve
