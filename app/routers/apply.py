@@ -143,6 +143,25 @@ async def update_portal_user(
     return await apply_operator.update_portal_user(db, portal_user_id, payload, request_origin(request))
 
 
+@router.delete("/api/portal-users/{portal_user_id}/devices/{slot_id}", responses={401: responses._401})
+async def delete_device(
+    portal_user_id: int,
+    slot_id: int,
+    db: AsyncSession = Depends(get_db),
+    admin: AdminDetails = Depends(require_permission("users", "delete")),
+):
+    return await apply_operator.delete_device(db, portal_user_id, slot_id)
+
+
+@router.delete("/api/portal-users/{portal_user_id}", responses={401: responses._401})
+async def delete_portal_user(
+    portal_user_id: int,
+    db: AsyncSession = Depends(get_db),
+    admin: AdminDetails = Depends(require_permission("users", "delete")),
+):
+    return await apply_operator.delete_portal_user(db, portal_user_id)
+
+
 @router.post("/api/portal-users/{portal_user_id}/devices/{slot_id}/disable", responses={401: responses._401})
 async def disable_device(
     portal_user_id: int,

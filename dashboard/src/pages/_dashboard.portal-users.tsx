@@ -14,9 +14,9 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { PortalStatusBadge } from '@/features/portal/components/portal-shared'
 import { formatPortalDateTime, portalDateToMs } from '@/features/portal/portal-format'
 import { cn } from '@/lib/utils'
-import { getPortalErrorMessage, usePortalUsers, useSetPortalDeviceEnabled, useUpdatePortalUser, type PortalDevice, type PortalUser, type UpdatePortalUserPayload } from '@/service/portal'
+import { getPortalErrorMessage, useDeletePortalDevice, useDeletePortalUser, usePortalUsers, useSetPortalDeviceEnabled, useUpdatePortalUser, type PortalDevice, type PortalUser, type UpdatePortalUserPayload } from '@/service/portal'
 import { formatBytes } from '@/utils/formatByte'
-import { AlertTriangle, ChevronDown, Power, RefreshCw, Search } from 'lucide-react'
+import { AlertTriangle, ChevronDown, Power, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
@@ -32,6 +32,8 @@ export default function PortalUsersPage() {
   const { data: users = [], isLoading, isFetching, isError, error, refetch } = usePortalUsers()
   const updateMutation = useUpdatePortalUser()
   const deviceEnabledMutation = useSetPortalDeviceEnabled()
+  const deleteDeviceMutation = useDeletePortalDevice()
+  const deleteUserMutation = useDeletePortalUser()
 
   const [search, setSearch] = useState('')
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set())
@@ -41,6 +43,8 @@ export default function PortalUsersPage() {
   const [initialExpireDate, setInitialExpireDate] = useState('')
   const [togglingGroup, setTogglingGroup] = useState<PortalUser | null>(null)
   const [pendingDeviceId, setPendingDeviceId] = useState<number | null>(null)
+  const [deletingDevice, setDeletingDevice] = useState<{ user: PortalUser; device: PortalDevice } | null>(null)
+  const [deletingUser, setDeletingUser] = useState<PortalUser | null>(null)
 
   const filteredUsers = useMemo(() => {
     const keyword = search.trim().toLowerCase()
@@ -135,6 +139,28 @@ export default function PortalUsersPage() {
     }
   }
 
+  const handleDeleteDevice = async () => {
+    if (!deletingDevice) return
+    try {
+      await deleteDeviceMutation.mutateAsync({ userId: deletingDevice.user.id, slotId: deletingDevice.device.id })
+      setDeletingDevice(null)
+      toast.success(t('portalUsers.deleteDeviceSuccess'))
+    } catch (err) {
+      toast.error(t('portalUsers.deleteFailed'), { description: getPortalErrorMessage(err) })
+    }
+  }
+
+  const handleDeleteUser = async () => {
+    if (!deletingUser) return
+    try {
+      await deleteUserMutation.mutateAsync(deletingUser.id)
+      setDeletingUser(null)
+      toast.success(t('portalUsers.deleteGroupSuccess'))
+    } catch (err) {
+      toast.error(t('portalUsers.deleteFailed'), { description: getPortalErrorMessage(err) })
+    }
+  }
+
   return (
     <div className="flex w-full flex-col items-start gap-2">
       <div className="w-full transform-gpu">
@@ -223,6 +249,10 @@ export default function PortalUsersPage() {
                         <Power className="h-4 w-4" />
                         <span>{t(user.status === 'disabled' ? 'portalUsers.enableGroup' : 'portalUsers.disableGroup')}</span>
                       </Button>
+                      <Button type="button" size="sm" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setDeletingUser(user)}>
+                        <Trash2 className="h-4 w-4" />
+                        <span>{t('portalUsers.deleteGroup')}</span>
+                      </Button>
                     </div>
                   </div>
 
@@ -242,6 +272,8 @@ export default function PortalUsersPage() {
                                 <TableHead>{t('lastOnline')}</TableHead>
                                 <TableHead>{t('portalUsers.lastSubIp')}</TableHead>
                                 <TableHead>{t('portalUsers.client')}</TableHead>
+                                <TableHead>{t('portalUsers.onlineIp')}</TableHead>
+                                <TableHead>{t('portalUsers.hwid')}</TableHead>
                                 <TableHead>{t('applications.subscriptionUrl')}</TableHead>
                                 <TableHead className="text-right">{t('actions')}</TableHead>
                               </TableRow>
@@ -261,13 +293,38 @@ export default function PortalUsersPage() {
                                   <TableCell className="whitespace-nowrap">{formatBytes(device.used_traffic ?? 0)}</TableCell>
                                   <TableCell className="whitespace-nowrap">{formatPortalDateTime(device.online_at)}</TableCell>
                                   <TableCell className="whitespace-nowrap">
-                                    <span className="font-mono text-xs">{device.last_sub_ip || '—'}</span>
-                                    {device.last_sub_at ? <span className="text-muted-foreground block text-xs">{formatPortalDateTime(device.last_sub_at)}</span> : null}
+                                    {device.last_sub_ip ? (
+                                      <>
+                                        <span className="font-mono text-xs">{device.last_sub_ip}</span>
+                                        {device.last_sub_at ? <span className="text-muted-foreground block text-xs">{formatPortalDateTime(device.last_sub_at)}</span> : null}
+                                      </>
+                                    ) : (
+                                      <span className="text-muted-foreground text-xs">{t('portalUsers.noSubRecord')}</span>
+                                    )}
                                   </TableCell>
                                   <TableCell className="max-w-[200px]">
                                     <span className="block truncate" title={device.last_sub_user_agent ?? undefined}>
                                       {device.last_sub_user_agent || '—'}
                                     </span>
+                                  </TableCell>
+                                  <TableCell className="whitespace-nowrap">
+                                    {device.online_ips && device.online_ips.length > 0 ? (
+                                      <span className="font-mono text-xs">{device.online_ips.join(', ')}</span>
+                                    ) : (
+                                      <span className="text-muted-foreground text-xs">{t('portalUsers.noneYet')}</span>
+                                    )}
+                                  </TableCell>
+                                  <TableCell className="max-w-[200px]">
+                                    {device.hwids && device.hwids.length > 0 ? (
+                                      device.hwids.map(h => (
+                                        <span key={h.hwid} className="block truncate font-mono text-xs" title={h.hwid}>
+                                          {h.hwid}
+                                          {h.device_model || h.device_os ? <span className="text-muted-foreground"> ({h.device_model || h.device_os})</span> : null}
+                                        </span>
+                                      ))
+                                    ) : (
+                                      <span className="text-muted-foreground text-xs">{t('portalUsers.hwidNotReported')}</span>
+                                    )}
                                   </TableCell>
                                   <TableCell>
                                     {device.subscription_url ? (
@@ -291,6 +348,16 @@ export default function PortalUsersPage() {
                                       onClick={() => void handleToggleDevice(user, device)}
                                     >
                                       {t(device.status === 'disabled' ? 'portalUsers.enableDevice' : 'portalUsers.disableDevice')}
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="outline"
+                                      className="text-destructive hover:text-destructive ml-2"
+                                      onClick={() => setDeletingDevice({ user, device })}
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                      <span>{t('portalUsers.deleteDevice')}</span>
                                     </Button>
                                   </TableCell>
                                 </TableRow>
@@ -371,6 +438,54 @@ export default function PortalUsersPage() {
               }}
             >
               {t(togglingGroup?.status === 'disabled' ? 'portalUsers.enableGroup' : 'portalUsers.disableGroup')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={deletingDevice !== null} onOpenChange={open => !open && setDeletingDevice(null)}>
+        <AlertDialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('portalUsers.deleteDevice')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('portalUsers.deleteDevicePrompt', { name: deletingDevice?.device.label || deletingDevice?.device.username || '' })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteDeviceMutation.isPending}>{t('cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleteDeviceMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={event => {
+                event.preventDefault()
+                void handleDeleteDevice()
+              }}
+            >
+              {t('portalUsers.deleteDevice')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={deletingUser !== null} onOpenChange={open => !open && setDeletingUser(null)}>
+        <AlertDialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('portalUsers.deleteGroup')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('portalUsers.deleteGroupPrompt', { name: deletingUser?.name ?? '', count: deletingUser?.devices.length ?? 0 })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteUserMutation.isPending}>{t('cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleteUserMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={event => {
+                event.preventDefault()
+                void handleDeleteUser()
+              }}
+            >
+              {t('portalUsers.deleteGroup')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

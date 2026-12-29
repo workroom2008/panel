@@ -47,7 +47,10 @@ export interface PortalDevice {
   username?: string | null
   used_traffic?: number | null
   online_at?: string | number | null
+  user_id?: number
   last_sub_ip?: string | null
+  hwids?: { hwid: string; device_os?: string | null; device_model?: string | null; last_used_at?: string | null }[]
+  online_ips?: string[]
   last_sub_user_agent?: string | null
   last_sub_at?: string | number | null
   subscription_url?: string | null
@@ -157,6 +160,27 @@ export function useSetPortalDeviceEnabled() {
   return useMutation({
     mutationFn: ({ userId, slotId, enabled }: { userId: number; slotId: number; enabled: boolean }) =>
       fetcher(`/api/portal-users/${userId}/devices/${slotId}/${enabled ? 'enable' : 'disable'}`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: portalUsersQueryKey })
+    },
+  })
+}
+
+export function useDeletePortalDevice() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ userId, slotId }: { userId: number; slotId: number }) =>
+      fetcher(`/api/portal-users/${userId}/devices/${slotId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: portalUsersQueryKey })
+    },
+  })
+}
+
+export function useDeletePortalUser() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => fetcher(`/api/portal-users/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: portalUsersQueryKey })
     },

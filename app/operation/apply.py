@@ -53,6 +53,7 @@ from app.db.models import (
     PortalUser,
     PortalUserStatus,
     User,
+    UserHWID,
     UserStatus,
     UserSubscriptionUpdate,
     UserTemplate,
@@ -249,10 +250,48 @@ class ApplyOperation(BaseOperation):
                     .limit(1)
                 )
                 last = (await db.execute(stmt)).scalars().first()
+            hwids = []
+            online_ips: list[str] = []
+            if user:
+                hwid_rows = (
+                    await db.execute(
+                        select(UserHWID).where(UserHWID.user_id == user.id).order_by(UserHWID.last_used_at.desc())
+                    )
+                ).scalars().all()
+                hwids = [
+                    {
+                        "hwid": h.hwid,
+                        "device_os": h.device_os,
+                        "device_model": h.device_model,
+                        "last_used_at": _iso(h.last_used_at),
+                    }
+                    for h in hwid_rows
+                ]
+                # Current online IPs from the node bridge (same source as
+                # GET /api/node/online_stats/{user_id}/ip); best-effort so a
+                # slow node never blocks the device list.
+                try:
+                    from app.operation.node import NodeOperation
+
+                    result = await asyncio.wait_for(
+                        NodeOperation(operator_type=self.operator_type).get_user_ip_list_all_nodes(db, user.id),
+                        timeout=5,
+                    )
+                    seen: set[str] = set()
+                    for node_ips in (result.nodes or {}).values():
+                        for ip in (node_ips.ips if node_ips else {}):
+                            if ip not in seen:
+                                seen.add(ip)
+                                online_ips.append(ip)
+                except Exception as err:
+                    logger.warning("Online IP lookup for user %s failed: %s", user.id, err)
             data.update(
+                user_id=slot.user_id,
                 last_sub_ip=last.ip if last else None,
                 last_sub_user_agent=last.user_agent if last else None,
                 last_sub_at=_iso(last.created_at) if last else None,
+                hwids=hwids,
+                online_ips=online_ips,
             )
         return data
 
@@ -634,3 +673,27 @@ class ApplyOperation(BaseOperation):
         stmt = select(DeviceSlot).where(DeviceSlot.id == slot.id).options(selectinload(DeviceSlot.user))
         slot = (await db.execute(stmt)).scalars().first()
         return await self._device_dict(db, slot, origin, admin_view=True)
+
+    async def delete_device(self, db: AsyncSession, portal_user_id: int, slot_id: int) -> dict:
+        """Admin: delete one device slot and its sub-user (credential dies)."""
+        portal = await db.get(PortalUser, portal_user_id)
+        if portal is None:
+            raise HTTPException(status_code=404, detail="Portal user not found")
+        slot = await self._get_slot(db, portal_user_id, slot_id)
+        await self._remove_slot(db, slot)
+        return {"ok": True}
+
+    async def delete_portal_user(self, db: AsyncSession, portal_user_id: int) -> dict:
+        """Admin: delete the portal user and every device sub-user.
+
+        Irreversible. The application row is kept for history with its
+        portal_user_id nulled by the FK ON DELETE SET NULL.
+        """
+        portal = await db.get(PortalUser, portal_user_id)
+        if portal is None:
+            raise HTTPException(status_code=404, detail="Portal user not found")
+        for slot in await self._slots(db, portal.id):
+            await self._remove_slot(db, slot)
+        await db.delete(portal)
+        await db.commit()
+        return {"ok": True}
