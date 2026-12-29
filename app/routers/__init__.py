@@ -7,6 +7,7 @@ from . import (
     api_key,
     client_template,
     core,
+    frp,
     group,
     home,
     host,
@@ -42,6 +43,7 @@ routers = [
     hwid.router,
     passkey.router,
     apply.router,
+    frp.router,
 ]
 
 for router in routers:

@@ -1184,3 +1184,17 @@ class DeviceSlot(Base, CreatedAtUTCMixin):
     disabled_at: Mapped[dt | None] = mapped_column(DateTime(timezone=True), default=None)
     portal_user: Mapped[PortalUser] = relationship(back_populates="devices", init=False)
     user: Mapped[User] = relationship(init=False)
+
+
+# --- HB custom: frps tunnel mapping ledger ---
+class FrpMapping(Base, CreatedAtUTCMixin):
+    __tablename__ = "frp_mappings"
+    __table_args__ = (UniqueConstraint("name"), UniqueConstraint("remote_port"), Index("ix_frp_mappings_remote_port", "remote_port"))
+
+    name: Mapped[str] = mapped_column(String(64))
+    proxy_type: Mapped[str] = mapped_column(String(16), default="tcp", server_default="tcp")
+    local_ip: Mapped[str] = mapped_column(String(64), default="127.0.0.1", server_default="127.0.0.1")
+    local_port: Mapped[int] = mapped_column(default=0, server_default="0")
+    remote_port: Mapped[int] = mapped_column(default=0, server_default="0")
+    domain: Mapped[str] = mapped_column(String(256), default="", server_default="")
+    note: Mapped[str] = mapped_column(String(512), default="", server_default="")

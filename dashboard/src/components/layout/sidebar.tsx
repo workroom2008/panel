@@ -225,6 +225,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               url: '/portal-users',
               icon: Smartphone,
             },
+            {
+              title: 'frp.title',
+              url: '/frp',
+              icon: Network,
+            },
           ]
         : []),
       ...(hasPermission(admin, 'nodes', 'stats')

@@ -4320,5 +4320,9 @@
     "updateCommandLabel": "Connect via SSH and run:",
     "closeBanner": "Close update notification",
     "needsUpdate": "Needs update"
+  },
+  "frp": {
+    "title": "Tunnels",
+    "description": "frps clients, mapping ledger, port allowlist and connections"
   }
 }

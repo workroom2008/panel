@@ -1,0 +1,13 @@
+[Unit]
+Description=HB frps host helper (allowPorts / kick / firewall for panel)
+After=network.target frps.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/frp/helper.env
+ExecStart=/usr/bin/python3 /usr/local/bin/frp_helper.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

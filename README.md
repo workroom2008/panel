@@ -35,6 +35,27 @@
   升级时只替换未被管理员改过的默认模板；管理员在后台改过的模板不会被覆盖，
   也可随时在后台「客户端模板」里自行修改。sing-box 订阅暂为官方默认模板，不含此分流。
 
+## frps 穿透管理（可选）
+
+后台「穿透管理」页整合 frps 管理：看 frpc 客户端在线状态、映射列表（连接数/今日流量）、
+映射台账与实际生效对照、加映射、端口白名单（allowPorts）、踢连接、清理离线记录。
+
+- frps 需开启 webServer 管理接口且**只绑 127.0.0.1** 并设强密码：
+  `webServer.addr = "127.0.0.1"`、`webServer.port = 17500`、`webServer.user/password` 自设；
+  同时建议配置 `allowPorts` 限制 frpc 可申请的远程端口。
+- frps 官方 API 只能读状态与清理离线代理，不能改 allowPorts、重启 frps、开防火墙端口或断开
+  在线连接。这些动作由宿主机小助手完成：把 `deploy/frp-helper/frp_helper.py` 装到 frps 宿主机，
+  按 `deploy/frp-helper/frp-helper.service` 建 systemd 服务，环境文件 `/etc/frp/helper.env`
+  写 `HB_FRP_HELPER_TOKEN=<随机强令牌>`（权限 600）。助手只绑 127.0.0.1:17501。
+- 面板 `.env` 填 `HB_FRP_USERNAME / HB_FRP_PASSWORD`（frps webServer 凭据）、
+  `HB_FRP_HELPER_TOKEN`（与助手一致）、`HB_FRP_SERVER_ADDR`（frps 公网地址，生成配置片段用），
+  其余见 `.env.example` 的 HB_FRP_ 段。不填则穿透管理页报错，其余功能不受影响。
+- **加映射的边界**：服务端不能单方面建映射。后台加映射是登记台账 + 放行防火墙端口 +
+  生成 frpc 配置片段，必须把片段贴到客户端（NAS 等）的 frpc 配置并重载，映射才真正生效；
+  台账与 frps 实际代理对照显示「已生效 / 未生效」。
+- **踢连接的边界**：只断开当前连接（代理用户连接或 frpc 控制连接），frpc 会自动重连、
+  映射不下线；要彻底下线需移除 frpc 侧配置或把端口移出白名单。
+
 ## 订阅域名 + 节点 IP 约定（重要）
 
 - **订阅链接走域名**：`https://你的域名/...`，由反代 Host 自动拼装，申请通过页与 portal 页给出的都是域名链接。
