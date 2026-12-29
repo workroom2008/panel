@@ -18,6 +18,15 @@
   链接被拷到超额设备上也无法新增槽位，禁用后凭据立即失效——真限制，不依赖客户端上报。
 - **设备可见性**：后台「用户设备」页逐台显示已用流量、最后活跃、订阅拉取 IP、客户端类型、订阅链接。
 - 默认到期 30 天、流量不限，均可在审核时或事后调整；环境变量见 `.env.example` 的 HB_ 段。
+- **Clash 分流规则模板**：默认 Clash Meta 订阅自带分流组（选择节点、📺动画疯、
+  🎮Steam 登录/下载默认直连、🎮Steam 商店/社区、Cloudflare、OneDrive、
+  🎓学术网站默认直连、🇨🇳国内网站默认直连、🛑拦截广告、GFWList 走节点、兜底默认直连），
+  国内流量不进隧道，省流量。规则集来自
+  [Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules)
+  （gfw/direct/reject/proxy/private/cncidr/lancidr，经 jsDelivr CDN 每日自动更新），
+  GeoIP/GeoSite 数据来自 MetaCubeX/meta-rules-dat。
+  升级时只替换未被管理员改过的默认模板；管理员在后台改过的模板不会被覆盖，
+  也可随时在后台「客户端模板」里自行修改。sing-box 订阅暂为官方默认模板，不含此分流。
 
 ## 订阅域名 + 节点 IP 约定（重要）
 
