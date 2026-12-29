@@ -7,6 +7,7 @@ from . import (
     api_key,
     client_template,
     core,
+    external_node,
     frp,
     group,
     home,
@@ -44,6 +45,7 @@ routers = [
     passkey.router,
     apply.router,
     frp.router,
+    external_node.router,
 ]
 
 for router in routers:

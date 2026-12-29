@@ -1198,3 +1198,16 @@ class FrpMapping(Base, CreatedAtUTCMixin):
     remote_port: Mapped[int] = mapped_column(default=0, server_default="0")
     domain: Mapped[str] = mapped_column(String(256), default="", server_default="")
     note: Mapped[str] = mapped_column(String(512), default="", server_default="")
+
+
+# --- HB custom: external (third-party) nodes merged into subscriptions ---
+class ExternalNode(Base, CreatedAtUTCMixin):
+    __tablename__ = "external_nodes"
+    __table_args__ = (UniqueConstraint("name"), Index("ix_external_nodes_enabled_sort", "enabled", "sort"))
+
+    name: Mapped[str] = mapped_column(String(128))
+    # Clash proxy dict as JSON (type/server/port/uuid/network/tls/ws-opts/...).
+    # Credentials live only in the panel DB, never in the repo.
+    config: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    enabled: Mapped[int] = mapped_column(default=1, server_default="1")
+    sort: Mapped[int] = mapped_column(default=0, server_default="0")

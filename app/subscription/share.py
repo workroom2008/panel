@@ -14,6 +14,7 @@ from app.models.subscription import SubscriptionInboundData
 from app.models.user import UsersResponseWithInbounds
 from app.settings import subscription_settings
 from app.subscription.client_templates import subscription_client_templates, subscription_xray_templates
+from app.subscription.external import external_clash_proxy, external_node_link, load_external_nodes
 from app.subscription.config_cache import (
     get_or_create_sub_config,
     get_sub_config,
@@ -524,6 +525,17 @@ async def process_inbounds_and_tags(
                 inbound=inbound_copy,
                 settings=settings,
             )
+
+    # HB custom: merge external nodes into Clash + links from one source.
+    if isinstance(conf, (StandardLinks, ClashConfiguration, ClashMetaConfiguration)):
+        for ext in await load_external_nodes():
+            if isinstance(conf, StandardLinks):
+                link = external_node_link(ext)
+                if link:
+                    conf.add_link(link)
+            elif ext["name"] not in conf.proxy_remarks:
+                conf.data["proxies"].append(external_clash_proxy(ext))
+                conf.proxy_remarks.append(ext["name"])
 
     return conf.render()
 

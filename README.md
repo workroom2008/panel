@@ -41,6 +41,15 @@
   升级时只替换未被管理员改过的默认模板；管理员在后台改过的模板不会被覆盖，
   也可随时在后台「客户端模板」里自行修改。sing-box 订阅暂为官方默认模板，不含此分流。
 
+## 外部节点合并（Clash + v2 双格式）
+
+第三方节点存 `external_nodes` 表（Clash proxy dict 的 JSON，凭据只存面板 DB），
+订阅生成时同一数据源同时渲染进 Clash YAML 与标准链接（v2rayNG/v2rayA 的
+base64 订阅），两种格式不会不一致。支持 vless（tcp/ws/grpc、tls/reality）、
+trojan、shadowsocks。管理员 API：`GET/POST /api/external-nodes`、
+`PUT/DELETE /api/external-nodes/{id}`（nodes 权限），增删后订阅缓存自动清理。
+注意：合并的外部节点对所有订阅用户可见可用，流量走外部节点本身。
+
 ## frps 穿透管理（可选）
 
 后台「穿透管理」页整合 frps 管理：看 frpc 客户端在线状态、映射列表（域名/公网入口、
