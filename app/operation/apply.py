@@ -295,9 +295,25 @@ class ApplyOperation(BaseOperation):
             )
         return data
 
+    async def _prune_orphan_slots(self, db: AsyncSession) -> None:
+        """Drop device slots whose sub-user was deleted outside the portal
+        (e.g. in the official user list). Orphans otherwise break the
+        portal view and collide with reused user ids on new devices."""
+        orphans = (
+            await db.execute(
+                select(DeviceSlot).where(DeviceSlot.user_id.not_in(select(User.id)))
+            )
+        ).scalars().all()
+        for slot in orphans:
+            logger.warning("Pruning orphan device slot %s (missing user %s)", slot.id, slot.user_id)
+            await db.delete(slot)
+        if orphans:
+            await db.commit()
+
     async def _create_device(
         self, db: AsyncSession, portal: PortalUser, label: str, admin: AdminDetails
     ) -> DeviceSlot:
+        await self._prune_orphan_slots(db)
         group_ids = await self._group_ids(db)
         if not group_ids:
             raise HTTPException(status_code=400, detail="No available group for new device")
@@ -420,6 +436,7 @@ class ApplyOperation(BaseOperation):
 
     # ---------- public: portal ----------
     async def portal_view(self, db: AsyncSession, token: str, origin: str) -> dict:
+        await self._prune_orphan_slots(db)
         portal = await self._portal_by_token(db, token)
         slots = await self._slots(db, portal.id)
         return {
