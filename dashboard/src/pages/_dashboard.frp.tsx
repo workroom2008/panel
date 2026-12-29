@@ -16,12 +16,14 @@ import {
   useDeleteFrpMapping,
   useFrpOverview,
   useKickFrp,
+  useRegisterFrpMapping,
   useSetFrpAllowPorts,
+  useUpdateFrpMapping,
   type FrpMapping,
   type FrpPortRange,
 } from '@/service/frp'
 import { formatBytes } from '@/utils/formatByte'
-import { Copy, Eraser, Plus, RefreshCw, Shield, Trash2, Unplug } from 'lucide-react'
+import { BookPlus, ChevronDown, ChevronRight, Copy, Eraser, Pencil, Plus, RefreshCw, Shield, Trash2, Unplug } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -46,6 +48,8 @@ export default function FrpPage() {
   const allowPortsMutation = useSetFrpAllowPorts()
   const kickMutation = useKickFrp()
   const clearOfflineMutation = useClearFrpOffline()
+  const registerMutation = useRegisterFrpMapping()
+  const updateMutation = useUpdateFrpMapping()
 
   const [addOpen, setAddOpen] = useState(false)
   const [form, setForm] = useState({ name: '', proxy_type: 'tcp', local_ip: '127.0.0.1', local_port: '', remote_port: '', domain: '', note: '' })
@@ -54,6 +58,8 @@ export default function FrpPage() {
   const [deleting, setDeleting] = useState<FrpMapping | null>(null)
   const [kicking, setKicking] = useState<{ title: string; payload: { kind: 'proxy' | 'client'; remote_port?: number; ip?: string } } | null>(null)
   const [savingAllowPorts, setSavingAllowPorts] = useState(false)
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [ledgerForm, setLedgerForm] = useState<{ mode: 'register' | 'edit'; mapping: FrpMapping; name: string; proxy_type: string; remote_port: string; local_ip: string; local_port: string; domain: string; note: string; snippet?: string; frpcNote?: string } | null>(null)
 
   useEffect(() => {
     if (data && !savingAllowPorts) setAllowPortsText(formatAllowPorts(data.allow_ports))
@@ -73,6 +79,44 @@ export default function FrpPage() {
       })
       setSnippet(result.snippet || '')
       toast.success('映射已登记，防火墙端口已放行；把配置片段贴到 frpc 后生效')
+    } catch (err) {
+      toast.error(getFrpErrorMessage(err))
+    }
+  }
+
+  const submitLedger = async () => {
+    if (!ledgerForm) return
+    try {
+      if (ledgerForm.mode === 'register') {
+        await registerMutation.mutateAsync({
+          name: ledgerForm.mapping.name,
+          proxy_type: ledgerForm.mapping.proxy_type,
+          local_ip: ledgerForm.local_ip.trim() || '127.0.0.1',
+          local_port: Number(ledgerForm.local_port),
+          remote_port: ledgerForm.mapping.remote_port ?? 0,
+          domain: ledgerForm.domain.trim(),
+          note: ledgerForm.note.trim(),
+        })
+        toast.success('已登记台账')
+      } else if (ledgerForm.mapping.id != null) {
+        const result = await updateMutation.mutateAsync({
+          id: ledgerForm.mapping.id,
+          name: ledgerForm.name.trim(),
+          proxy_type: ledgerForm.proxy_type,
+          local_ip: ledgerForm.local_ip.trim() || '127.0.0.1',
+          local_port: Number(ledgerForm.local_port),
+          remote_port: Number(ledgerForm.remote_port),
+          domain: ledgerForm.domain.trim(),
+          note: ledgerForm.note.trim(),
+        })
+        if (result.frpc_changed && result.snippet) {
+          setLedgerForm({ ...ledgerForm, snippet: result.snippet, frpcNote: result.note_frpc || 'frpc 侧配置已变化，请把更新后的片段贴回 NAS 并重载。' })
+          toast.success('台账已更新，frpc 配置需同步')
+          return
+        }
+        toast.success('台账已更新')
+      }
+      setLedgerForm(null)
     } catch (err) {
       toast.error(getFrpErrorMessage(err))
     }
@@ -175,8 +219,9 @@ export default function FrpPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>映射</TableHead>
+                      <TableHead>域名 / 公网入口</TableHead>
                       <TableHead>远程端口</TableHead>
-                      <TableHead>本地</TableHead>
+                      <TableHead>本地目标</TableHead>
                       <TableHead>状态</TableHead>
                       <TableHead>连接</TableHead>
                       <TableHead>今日流量</TableHead>
@@ -184,43 +229,151 @@ export default function FrpPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {data.mappings.map(mapping => (
-                      <TableRow key={`${mapping.name}-${mapping.remote_port}`}>
-                        <TableCell>
-                          <div className="font-medium">{mapping.name}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {mapping.proxy_type}
-                            {mapping.domain ? ` · ${mapping.domain}` : ''}
-                            {mapping.note ? ` · ${mapping.note}` : ''}
-                            {!mapping.registered ? ' · 未登记台账' : ''}
-                          </div>
-                        </TableCell>
-                        <TableCell>{mapping.remote_port ?? '-'}</TableCell>
-                        <TableCell>
-                          {mapping.local_ip || '-'}
-                          {mapping.local_port ? `:${mapping.local_port}` : ''}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={mapping.active ? 'default' : 'secondary'}>{mapping.active ? '已生效' : mapping.registered ? '未生效' : '离线'}</Badge>
-                        </TableCell>
-                        <TableCell>{mapping.live?.cur_conns ?? 0}</TableCell>
-                        <TableCell>
-                          ↑{formatBytes(mapping.live?.today_traffic_out ?? 0)} ↓{formatBytes(mapping.live?.today_traffic_in ?? 0)}
-                        </TableCell>
-                        <TableCell className="space-x-1 text-right whitespace-nowrap">
-                          {mapping.remote_port && (
-                            <Button size="sm" variant="outline" onClick={() => setKicking({ title: `断开映射 ${mapping.name} 的当前连接`, payload: { kind: 'proxy', remote_port: mapping.remote_port ?? undefined } })}>
-                              <Unplug className="mr-1 h-3.5 w-3.5" /> 踢连接
-                            </Button>
-                          )}
-                          {mapping.registered && mapping.id != null && (
-                            <Button size="sm" variant="outline" onClick={() => setDeleting(mapping)}>
-                              <Trash2 className="mr-1 h-3.5 w-3.5" /> 删台账
-                            </Button>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {data.mappings.flatMap(mapping => {
+                      const key = `${mapping.name}-${mapping.remote_port}`
+                      const isOpen = expanded === key
+                      const rows = [
+                        <TableRow key={key}>
+                          <TableCell>
+                            <button type="button" className="flex items-center gap-1 text-left" onClick={() => setExpanded(isOpen ? null : key)}>
+                              {isOpen ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
+                              <span>
+                                <span className="font-medium">{mapping.name}</span>
+                                <span className="block text-xs text-muted-foreground">
+                                  {mapping.proxy_type}
+                                  {mapping.note ? ` · ${mapping.note}` : ''}
+                                  {!mapping.registered ? ' · 未登记台账' : ''}
+                                </span>
+                              </span>
+                            </button>
+                          </TableCell>
+                          <TableCell>
+                            {mapping.domain ? (
+                              <span className="font-medium">{mapping.domain}</span>
+                            ) : (
+                              <span className="text-muted-foreground">无域名，直连 {mapping.public_entry || '-'}</span>
+                            )}
+                          </TableCell>
+                          <TableCell>{mapping.remote_port ?? '-'}</TableCell>
+                          <TableCell>
+                            {mapping.registered && mapping.local_port ? (
+                              `${mapping.local_ip || '127.0.0.1'}:${mapping.local_port}`
+                            ) : (
+                              <span className="text-muted-foreground">未登记，点「登记」补本地目标</span>
+                            )}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={mapping.active ? 'default' : 'secondary'}>{mapping.active ? '已生效' : mapping.registered ? '未生效' : '离线'}</Badge>
+                          </TableCell>
+                          <TableCell>{mapping.live?.cur_conns ?? 0}</TableCell>
+                          <TableCell>
+                            ↑{formatBytes(mapping.live?.today_traffic_out ?? 0)} ↓{formatBytes(mapping.live?.today_traffic_in ?? 0)}
+                          </TableCell>
+                          <TableCell className="space-x-1 text-right whitespace-nowrap">
+                            {!mapping.registered && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  setLedgerForm({
+                                    mode: 'register',
+                                    mapping,
+                                    name: mapping.name,
+                                    proxy_type: mapping.proxy_type,
+                                    remote_port: mapping.remote_port ? String(mapping.remote_port) : '',
+                                    local_ip: mapping.local_ip || '127.0.0.1',
+                                    local_port: mapping.local_port ? String(mapping.local_port) : '',
+                                    domain: mapping.domain || '',
+                                    note: '',
+                                  })
+                                }
+                              >
+                                <BookPlus className="mr-1 h-3.5 w-3.5" /> 登记
+                              </Button>
+                            )}
+                            {mapping.registered && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  setLedgerForm({
+                                    mode: 'edit',
+                                    mapping,
+                                    name: mapping.name,
+                                    proxy_type: mapping.proxy_type,
+                                    remote_port: mapping.remote_port ? String(mapping.remote_port) : '',
+                                    local_ip: mapping.local_ip || '127.0.0.1',
+                                    local_port: mapping.local_port ? String(mapping.local_port) : '',
+                                    domain: mapping.domain || '',
+                                    note: mapping.note || '',
+                                  })
+                                }
+                              >
+                                <Pencil className="mr-1 h-3.5 w-3.5" /> 编辑
+                              </Button>
+                            )}
+                            {mapping.remote_port && (
+                              <Button size="sm" variant="outline" onClick={() => setKicking({ title: `断开映射 ${mapping.name} 的当前连接`, payload: { kind: 'proxy', remote_port: mapping.remote_port ?? undefined } })}>
+                                <Unplug className="mr-1 h-3.5 w-3.5" /> 踢连接
+                              </Button>
+                            )}
+                            {mapping.registered && mapping.id != null && (
+                              <Button size="sm" variant="outline" onClick={() => setDeleting(mapping)}>
+                                <Trash2 className="mr-1 h-3.5 w-3.5" /> 删台账
+                              </Button>
+                            )}
+                          </TableCell>
+                        </TableRow>,
+                      ]
+                      if (isOpen) {
+                        rows.push(
+                          <TableRow key={`${key}-detail`}>
+                            <TableCell colSpan={8} className="bg-muted/40">
+                              <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-4">
+                                <div>
+                                  <dt className="text-xs text-muted-foreground">公网入口</dt>
+                                  <dd className="font-medium">{mapping.domain || mapping.public_entry || '-'}</dd>
+                                  {mapping.domain && <dd className="text-xs text-muted-foreground">直连 {mapping.public_entry}</dd>}
+                                </div>
+                                <div>
+                                  <dt className="text-xs text-muted-foreground">本地目标</dt>
+                                  <dd className="font-medium">{mapping.registered && mapping.local_port ? `${mapping.local_ip || '127.0.0.1'}:${mapping.local_port}` : '未登记'}</dd>
+                                </div>
+                                <div>
+                                  <dt className="text-xs text-muted-foreground">类型 / 远程端口</dt>
+                                  <dd className="font-medium">
+                                    {mapping.proxy_type} / {mapping.remote_port ?? '-'}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt className="text-xs text-muted-foreground">状态 / 连接数</dt>
+                                  <dd className="font-medium">
+                                    {mapping.active ? '已生效' : '未生效'} / {mapping.live?.cur_conns ?? 0}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt className="text-xs text-muted-foreground">今日流量</dt>
+                                  <dd className="font-medium">
+                                    ↑{formatBytes(mapping.live?.today_traffic_out ?? 0)} ↓{formatBytes(mapping.live?.today_traffic_in ?? 0)}
+                                  </dd>
+                                </div>
+                                <div>
+                                  <dt className="text-xs text-muted-foreground">frpc 客户端</dt>
+                                  <dd className="font-medium">{mapping.client ? `${mapping.client.hostname || mapping.client.client_id || '-'} · ${mapping.client.client_ip || '-'}` : '未知'}</dd>
+                                </div>
+                                {mapping.note && (
+                                  <div>
+                                    <dt className="text-xs text-muted-foreground">备注</dt>
+                                    <dd className="font-medium">{mapping.note}</dd>
+                                  </div>
+                                )}
+                              </dl>
+                            </TableCell>
+                          </TableRow>,
+                        )
+                      }
+                      return rows
+                    })}
                   </TableBody>
                 </Table>
               </div>
@@ -308,6 +461,77 @@ export default function FrpPage() {
             {!snippet && (
               <Button onClick={submitMapping} disabled={createMutation.isPending}>
                 登记并生成配置
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!ledgerForm} onOpenChange={open => !open && setLedgerForm(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {ledgerForm?.mode === 'register' ? '登记现有映射' : '编辑台账'}「{ledgerForm?.mapping.name}」
+            </DialogTitle>
+            <DialogDescription>
+              {ledgerForm?.mode === 'register'
+                ? '这条映射已在 frps 生效，登记只是补台账：填本地目标后页面完整显示，不改 frpc 配置。'
+                : '可改全部字段；涉及名称/类型/本地目标/远程端口的修改会生成更新后的 frpc 片段，需贴回 NAS 并重载才生效。'}
+            </DialogDescription>
+          </DialogHeader>
+          {ledgerForm?.snippet ? (
+            <div className="space-y-3">
+              <p className="text-sm text-amber-600">{ledgerForm.frpcNote}</p>
+              <Textarea readOnly value={ledgerForm.snippet} rows={9} className="font-mono text-xs" />
+              <Button
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard.writeText(ledgerForm.snippet || '')
+                  toast.success('已复制')
+                }}
+              >
+                <Copy className="mr-1 h-4 w-4" /> 复制更新后的配置片段
+              </Button>
+            </div>
+          ) : ledgerForm ? (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>名称</Label>
+                <Input value={ledgerForm.name} disabled={ledgerForm.mode === 'register'} onChange={e => setLedgerForm({ ...ledgerForm, name: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label>类型</Label>
+                <Input value={ledgerForm.proxy_type} disabled={ledgerForm.mode === 'register'} onChange={e => setLedgerForm({ ...ledgerForm, proxy_type: e.target.value })} placeholder="tcp / udp" />
+              </div>
+              <div className="space-y-1">
+                <Label>远程端口</Label>
+                <Input inputMode="numeric" value={ledgerForm.remote_port} disabled={ledgerForm.mode === 'register'} onChange={e => setLedgerForm({ ...ledgerForm, remote_port: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label>本地 IP</Label>
+                <Input value={ledgerForm.local_ip} onChange={e => setLedgerForm({ ...ledgerForm, local_ip: e.target.value })} placeholder="如 192.168.1.10" />
+              </div>
+              <div className="space-y-1">
+                <Label>本地端口</Label>
+                <Input inputMode="numeric" value={ledgerForm.local_port} onChange={e => setLedgerForm({ ...ledgerForm, local_port: e.target.value })} placeholder="如 8096" />
+              </div>
+              <div className="space-y-1">
+                <Label>域名</Label>
+                <Input value={ledgerForm.domain} onChange={e => setLedgerForm({ ...ledgerForm, domain: e.target.value })} placeholder="如 media.example.com" />
+              </div>
+              <div className="space-y-1">
+                <Label>备注</Label>
+                <Input value={ledgerForm.note} onChange={e => setLedgerForm({ ...ledgerForm, note: e.target.value })} />
+              </div>
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setLedgerForm(null)}>
+              {ledgerForm?.snippet ? '关闭' : '取消'}
+            </Button>
+            {!ledgerForm?.snippet && (
+              <Button onClick={submitLedger} disabled={registerMutation.isPending || updateMutation.isPending}>
+                保存
               </Button>
             )}
           </DialogFooter>

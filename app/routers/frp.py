@@ -23,6 +23,16 @@ class MappingCreate(BaseModel):
     note: str = Field(default="", max_length=512)
 
 
+class MappingUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    proxy_type: str | None = None
+    local_ip: str | None = None
+    local_port: int | None = Field(default=None, ge=1, le=65535)
+    remote_port: int | None = Field(default=None, ge=1, le=65535)
+    domain: str | None = Field(default=None, max_length=256)
+    note: str | None = Field(default=None, max_length=512)
+
+
 class PortRange(BaseModel):
     start: int = Field(ge=1, le=65535)
     end: int = Field(ge=1, le=65535)
@@ -53,6 +63,25 @@ async def frp_create_mapping(
     admin: AdminDetails = Depends(require_permission("users", "create")),
 ):
     return await frp_operation.create_mapping(db, payload)
+
+
+@router.post("/api/frp/mappings/register", status_code=201, responses={401: responses._401})
+async def frp_register_mapping(
+    payload: MappingCreate,
+    db: AsyncSession = Depends(get_db),
+    admin: AdminDetails = Depends(require_permission("users", "create")),
+):
+    return await frp_operation.register_existing_mapping(db, payload)
+
+
+@router.put("/api/frp/mappings/{mapping_id}", responses={401: responses._401})
+async def frp_update_mapping(
+    mapping_id: int,
+    payload: MappingUpdate,
+    db: AsyncSession = Depends(get_db),
+    admin: AdminDetails = Depends(require_permission("users", "update")),
+):
+    return await frp_operation.update_mapping(db, mapping_id, payload)
 
 
 @router.delete("/api/frp/mappings/{mapping_id}", responses={401: responses._401})

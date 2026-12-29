@@ -29,12 +29,17 @@ export interface FrpMapping {
   local_port?: number | null
   remote_port?: number | null
   domain?: string
+  domains?: string[]
+  public_entry?: string
   note?: string
+  client?: FrpClient | null
   registered: boolean
   active: boolean
   live?: FrpLiveProxy | null
   snippet?: string
   firewall?: unknown
+  frpc_changed?: boolean
+  note_frpc?: string
 }
 
 export interface FrpClient {
@@ -93,6 +98,17 @@ function useFrpMutation<TPayload, TResult>(fn: (payload: TPayload) => Promise<TR
 
 export function useCreateFrpMapping() {
   return useFrpMutation((payload: CreateFrpMappingPayload) => fetcher<FrpMapping>('/api/frp/mappings', { method: 'POST', body: payload }))
+}
+
+export function useRegisterFrpMapping() {
+  return useFrpMutation((payload: CreateFrpMappingPayload) => fetcher<FrpMapping>('/api/frp/mappings/register', { method: 'POST', body: payload }))
+}
+
+export function useUpdateFrpMapping() {
+  return useFrpMutation(
+    ({ id, ...payload }: { id: number; name?: string; proxy_type?: string; local_ip?: string; local_port?: number; remote_port?: number; domain?: string; note?: string }) =>
+      fetcher<FrpMapping>(`/api/frp/mappings/${id}`, { method: 'PUT', body: payload }),
+  )
 }
 
 export function useDeleteFrpMapping() {

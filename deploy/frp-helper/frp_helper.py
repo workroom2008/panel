@@ -13,6 +13,7 @@ Environment:
   FRPS_TOML            frps config path (default /etc/frp/frps.toml)
   FRPS_BIN             frps binary (default /usr/local/bin/frps)
   FRPS_SERVICE         systemd unit name (default frps)
+  CADDYFILE            Caddy config path for domain lookup (default /etc/caddy/Caddyfile)
 """
 
 import hmac
@@ -27,6 +28,7 @@ PORT = int(os.environ.get("HB_FRP_HELPER_PORT", "17501"))
 FRPS_TOML = os.environ.get("FRPS_TOML", "/etc/frp/frps.toml")
 FRPS_BIN = os.environ.get("FRPS_BIN", "/usr/local/bin/frps")
 FRPS_SERVICE = os.environ.get("FRPS_SERVICE", "frps")
+CADDYFILE = os.environ.get("CADDYFILE", "/etc/caddy/Caddyfile")
 
 
 def run(cmd, timeout=30):
@@ -142,6 +144,34 @@ def kick(payload):
     return detail
 
 
+def caddy_routes():
+    """Map reverse-proxy upstream ports to site domains from the Caddyfile.
+
+    Only domain -> port pairs leave this service; the rest of the config
+    (which may hold other site details) is never returned.
+    """
+    try:
+        with open(CADDYFILE, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return []
+    routes = []
+    # Site blocks: "domain[, domain2] { ... reverse_proxy host:port ... }"
+    for header, body in re.findall(r"(?m)^([^\s{#][^{]*)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}", text):
+        domains = []
+        for part in header.split(","):
+            part = part.strip().split()[0] if part.strip() else ""
+            part = re.sub(r"^https?://", "", part).split(":")[0].strip()
+            if part and "." in part and not part.startswith("*"):
+                domains.append(part)
+        if not domains:
+            continue
+        for upstream in re.findall(r"reverse_proxy\s+(?:https?://)?[\w.\[\]-]+:(\d+)", body):
+            for domain in domains:
+                routes.append({"domain": domain, "upstream_port": int(upstream)})
+    return routes
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):  # keep journal quiet, no tokens in logs
         pass
@@ -163,6 +193,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True})
         if not self._authed():
             return self._send(401, {"error": "unauthorized"})
+        if self.path == "/caddy-routes":
+            return self._send(200, {"routes": caddy_routes()})
         if self.path == "/config":
             text = read_config()
             return self._send(200, {"bind_port": parse_bind_port(text), "allow_ports": parse_allow_ports(text)})
