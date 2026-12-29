@@ -52,7 +52,16 @@ export interface PortalDevice {
   hwids?: { hwid: string; device_os?: string | null; device_model?: string | null; last_used_at?: string | null }[]
   online_ips?: string[]
   last_sub_user_agent?: string | null
+  last_sub_client?: string | null
   last_sub_at?: string | number | null
+  last_real_sub_ip?: string | null
+  last_real_sub_client?: string | null
+  last_real_sub_at?: string | number | null
+  sub_history?: { ip?: string | null; client?: string | null; user_agent?: string | null; at?: string | number | null; via_proxy?: boolean }[]
+  sharing_suspect?: boolean
+  sharing_ips?: string[]
+  sharing_reason?: string | null
+  recent_real_ips?: string[]
   subscription_url?: string | null
 }
 

@@ -285,6 +285,15 @@ export default function PortalUsersPage() {
                                     <span className="block truncate" title={device.label ?? undefined}>
                                       {device.label || '—'}
                                     </span>
+                                    {device.sharing_suspect ? (
+                                      <span className="mt-1 block" title={t('portalUsers.sharingBasis')}>
+                                        <Badge variant="destructive">{t('portalUsers.sharingSuspect')}</Badge>
+                                        {device.sharing_reason ? <span className="text-destructive block text-xs">{device.sharing_reason}</span> : null}
+                                        {device.sharing_ips && device.sharing_ips.length > 0 ? (
+                                          <span className="text-muted-foreground block font-mono text-xs break-all">{device.sharing_ips.join(', ')}</span>
+                                        ) : null}
+                                      </span>
+                                    ) : null}
                                   </TableCell>
                                   <TableCell className="font-mono text-xs whitespace-nowrap">{device.username || '—'}</TableCell>
                                   <TableCell>
@@ -293,10 +302,27 @@ export default function PortalUsersPage() {
                                   <TableCell className="whitespace-nowrap">{formatBytes(device.used_traffic ?? 0)}</TableCell>
                                   <TableCell className="whitespace-nowrap">{formatPortalDateTime(device.online_at)}</TableCell>
                                   <TableCell className="whitespace-nowrap">
-                                    {device.last_sub_ip ? (
+                                    {device.last_real_sub_ip || device.last_sub_ip ? (
                                       <>
-                                        <span className="font-mono text-xs">{device.last_sub_ip}</span>
-                                        {device.last_sub_at ? <span className="text-muted-foreground block text-xs">{formatPortalDateTime(device.last_sub_at)}</span> : null}
+                                        <span className="font-mono text-xs">{device.last_real_sub_ip || device.last_sub_ip}</span>
+                                        {(device.last_real_sub_at || device.last_sub_at) ? (
+                                          <span className="text-muted-foreground block text-xs">{formatPortalDateTime(device.last_real_sub_at || device.last_sub_at)}</span>
+                                        ) : null}
+                                        {device.sub_history && device.sub_history.length > 0 ? (
+                                          <details className="mt-1">
+                                            <summary className="text-muted-foreground cursor-pointer text-xs">{t('portalUsers.subHistory')}</summary>
+                                            <div className="mt-1 space-y-0.5">
+                                              {device.sub_history.map((row, index) => (
+                                                <div key={index} className="text-xs whitespace-nowrap">
+                                                  <span className="font-mono">{row.ip || '—'}</span>
+                                                  {row.client ? <span className="text-muted-foreground"> · {row.client}</span> : null}
+                                                  {row.via_proxy ? <span className="text-muted-foreground"> · {t('portalUsers.viaProxy')}</span> : null}
+                                                  {row.at ? <span className="text-muted-foreground block">{formatPortalDateTime(row.at)}</span> : null}
+                                                </div>
+                                              ))}
+                                            </div>
+                                          </details>
+                                        ) : null}
                                       </>
                                     ) : (
                                       <span className="text-muted-foreground text-xs">{t('portalUsers.noSubRecord')}</span>
@@ -304,7 +330,7 @@ export default function PortalUsersPage() {
                                   </TableCell>
                                   <TableCell className="max-w-[200px]">
                                     <span className="block truncate" title={device.last_sub_user_agent ?? undefined}>
-                                      {device.last_sub_user_agent || '—'}
+                                      {device.last_real_sub_client || device.last_sub_client || device.last_sub_user_agent || '—'}
                                     </span>
                                   </TableCell>
                                   <TableCell className="whitespace-nowrap">

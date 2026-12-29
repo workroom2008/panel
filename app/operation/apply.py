@@ -26,6 +26,7 @@ without issuing a new query code.
 
 import asyncio
 import hashlib
+import ipaddress
 import hmac
 import os
 import re
@@ -51,6 +52,7 @@ from app.db.models import (
     DeviceSlotStatus,
     Group,
     PortalUser,
+    ProxyHost,
     PortalUserStatus,
     User,
     UserHWID,
@@ -116,6 +118,48 @@ def slugify_name(text: str) -> str:
             parts.append("-")
     slug = re.sub(r"-+", "-", "".join(parts)).strip("-")
     return slug[:32].strip("-")
+
+
+_CLIENT_NAMES = (
+    ("v2raya", "v2rayA"),
+    ("flclash", "FlClash"),
+    ("clash-verge", "Clash Verge"),
+    ("clashmeta", "Clash Meta"),
+    ("mihomo", "Mihomo"),
+    ("v2rayng", "v2rayNG"),
+    ("sing-box", "sing-box"),
+    ("happ", "Happ"),
+    ("streisand", "Streisand"),
+    ("shadowrocket", "Shadowrocket"),
+    ("nekoray", "NekoRay"),
+    ("hiddify", "Hiddify"),
+)
+
+
+def client_name(user_agent: str | None) -> str | None:
+    """Short client label from a subscription-fetch user agent."""
+    if not user_agent:
+        return None
+    lowered = user_agent.lower()
+    for needle, label in _CLIENT_NAMES:
+        if needle in lowered:
+            return label
+    return user_agent.split("/")[0].split(" ")[0][:32] or None
+
+
+def _is_self_ip(ip: str | None, self_ips: set[str]) -> bool:
+    """Loopback / unspecified / link-local / own node address: the fetch
+    came back through the proxy itself, so it says nothing about where
+    the user actually is (v2rayA/FlClash updating via the node)."""
+    if not ip:
+        return True
+    if ip in self_ips:
+        return True
+    try:
+        parsed = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return parsed.is_loopback or parsed.is_unspecified or parsed.is_link_local
 
 
 def _iso(value) -> str | None:
@@ -241,15 +285,52 @@ class ApplyOperation(BaseOperation):
             "created_at": _iso(slot.created_at),
         }
         if admin_view:
-            last = None
+            history_rows: list[UserSubscriptionUpdate] = []
+            self_ips: set[str] = {
+                p.strip() for p in os.environ.get("HB_SELF_IPS", "").split(",") if p.strip()
+            }
             if user:
                 stmt = (
                     select(UserSubscriptionUpdate)
                     .where(UserSubscriptionUpdate.user_id == user.id)
                     .order_by(UserSubscriptionUpdate.created_at.desc(), UserSubscriptionUpdate.id.desc())
-                    .limit(1)
+                    .limit(50)
                 )
-                last = (await db.execute(stmt)).scalars().first()
+                history_rows = list((await db.execute(stmt)).scalars().all())
+                # Node host addresses are this server itself; a fetch from
+                # one of them looped back through the proxy.
+                for addresses in (await db.execute(select(ProxyHost.address))).scalars().all():
+                    for address in addresses or []:
+                        try:
+                            ipaddress.ip_address(address)
+                            self_ips.add(address)
+                        except ValueError:
+                            pass
+            last = history_rows[0] if history_rows else None
+            last_real = next((r for r in history_rows if not _is_self_ip(r.ip, self_ips)), None)
+            sub_history = [
+                {
+                    "ip": r.ip,
+                    "client": client_name(r.user_agent),
+                    "user_agent": r.user_agent,
+                    "at": _iso(r.created_at),
+                    "via_proxy": _is_self_ip(r.ip, self_ips),
+                }
+                for r in history_rows[:10]
+            ]
+            # Sharing detection: one device slot fetched from >=3 distinct
+            # real IPs within 24h, or >=2 distinct real IPs online at once.
+            # Loopback / own-node fetches never count (proxy loopback).
+            cutoff = dt.now(UTC) - td(hours=24)
+            recent_real_ips: list[str] = []
+            for r in history_rows:
+                created = r.created_at
+                if created is not None and created.tzinfo is None:
+                    created = created.replace(tzinfo=UTC)
+                if created is None or created < cutoff or _is_self_ip(r.ip, self_ips):
+                    continue
+                if r.ip not in recent_real_ips:
+                    recent_real_ips.append(r.ip)
             hwids = []
             online_ips: list[str] = []
             if user:
@@ -285,11 +366,29 @@ class ApplyOperation(BaseOperation):
                                 online_ips.append(ip)
                 except Exception as err:
                     logger.warning("Online IP lookup for user %s failed: %s", user.id, err)
+            online_real_ips = [ip for ip in online_ips if not _is_self_ip(ip, self_ips)]
+            sharing_reasons: list[str] = []
+            if len(recent_real_ips) >= 3:
+                sharing_reasons.append(f"24h内{len(recent_real_ips)}个不同真实IP拉订阅")
+            if len(online_real_ips) >= 2:
+                sharing_reasons.append(f"当前{len(online_real_ips)}个IP同时在线")
+            sharing_ips = list(dict.fromkeys(recent_real_ips + online_real_ips))
             data.update(
                 user_id=slot.user_id,
+                sharing_suspect=bool(sharing_reasons),
+                sharing_ips=sharing_ips if sharing_reasons else [],
+                sharing_reason="；".join(sharing_reasons) or None,
+                recent_real_ips=recent_real_ips,
                 last_sub_ip=last.ip if last else None,
                 last_sub_user_agent=last.user_agent if last else None,
+                last_sub_client=client_name(last.user_agent) if last else None,
                 last_sub_at=_iso(last.created_at) if last else None,
+                # Most recent fetch that did not loop back through the
+                # proxy; this is the IP the admin actually wants to see.
+                last_real_sub_ip=last_real.ip if last_real else None,
+                last_real_sub_client=client_name(last_real.user_agent) if last_real else None,
+                last_real_sub_at=_iso(last_real.created_at) if last_real else None,
+                sub_history=sub_history,
                 hwids=hwids,
                 online_ips=online_ips,
             )
