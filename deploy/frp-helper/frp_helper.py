@@ -114,24 +114,32 @@ def open_firewall_port(port, protocol):
 
 
 def kick(payload):
+    """Drop live connections by restarting frps.
+
+    frps has no kick API, and ss -K needs CONFIG_INET_DIAG_DESTROY which
+    many cloud kernels disable (verified on Oracle UEK). Restarting frps
+    drops every control/user connection; frpc reconnects and re-registers
+    all proxies within seconds. The kind/port/ip fields are kept for
+    auditing and future per-connection support.
+    """
     kind = payload.get("kind")
     if kind == "proxy":
         port = int(payload["remote_port"])
         if not (1 <= port <= 65535):
             raise ValueError("invalid remote_port")
-        # Drop live user connections on this proxy's remote port. The frpc
-        # control connection and the proxy itself stay up.
-        code, out = run(["ss", "-K", "sport", "=", f":{port}"])
-        return {"kind": kind, "remote_port": port, "output": out}
-    if kind == "client":
+        detail = {"kind": kind, "remote_port": port}
+    elif kind == "client":
         ip = str(payload["ip"])
         if not re.fullmatch(r"[0-9a-fA-F:.]+", ip):
             raise ValueError("invalid ip")
-        bind_port = parse_bind_port(read_config())
-        # Drop the frpc control connection; frpc reconnects on its own.
-        code, out = run(["ss", "-K", "dst", ip, "dport", "=", f":{bind_port}"])
-        return {"kind": kind, "ip": ip, "output": out}
-    raise ValueError("kind must be proxy or client")
+        detail = {"kind": kind, "ip": ip}
+    else:
+        raise ValueError("kind must be proxy or client")
+    code, out = run(["systemctl", "restart", FRPS_SERVICE], timeout=60)
+    if code != 0:
+        raise RuntimeError(f"frps restart failed: {out[:300]}")
+    detail["method"] = "frps-restart"
+    return detail
 
 
 class Handler(BaseHTTPRequestHandler):

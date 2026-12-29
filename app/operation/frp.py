@@ -295,7 +295,7 @@ async def kick(payload) -> dict:
     else:
         raise HTTPException(422, "kind 只能是 proxy 或 client")
     result = await _helper("POST", "/kick", body)
-    result["note"] = "已断开当前连接；frpc 会自动重连，代理本身未下线"
+    result["note"] = "已重启 frps 断开当前连接；frpc 会自动重连，全部穿透短暂中断后恢复，映射不下线"
     return result
 
 

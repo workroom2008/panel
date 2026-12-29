@@ -344,7 +344,7 @@ export default function FrpPage() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{kicking?.title}？</AlertDialogTitle>
-            <AlertDialogDescription>只断开当前连接，frpc 会自动重连，映射本身不下线。</AlertDialogDescription>
+            <AlertDialogDescription>通过重启 frps 断开当前连接，全部穿透会短暂中断，frpc 自动重连后恢复，映射不下线。</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
