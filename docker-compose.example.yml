@@ -1,0 +1,29 @@
+# PasarGuard 申请审核版 — 开箱部署示例
+# 用法：cp docker-compose.example.yml docker-compose.yml
+#       cp .env.example .env 并按注释修改，然后 docker compose up -d
+# 前置：准备一个域名解析到本机，用 Caddy/Nginx 反代到 panel 的 8000 端口并启用 HTTPS。
+# 约定：订阅链接走域名（https://你的域名/...），节点服务器地址在后台 Host 里填服务器 IP，
+#       这样订阅拉取与节点连接互不干扰、不容易冲突。
+
+services:
+  pasarguard:
+    image: ghcr.io/workroom2008/panel:hb-latest
+    restart: unless-stopped
+    env_file: .env
+    network_mode: host
+    volumes:
+      - ./data:/var/lib/pasarguard
+
+  # 节点（Xray 核心）。与 panel 同机部署时保留；多机部署时把 node 放到节点机上，
+  # 在 panel 后台「节点」里按提示添加，API Key 两边保持一致。
+  pg-node:
+    image: pasarguard/node:latest
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      # 与 panel 后台添加节点时填写的 API Key 一致，自行生成一串随机字符
+      API_KEY: "change-me-to-a-random-string"
+      # 节点 gRPC 监听端口（仅本机/内网可达即可，不要对公网开放）
+      SERVICE_PORT: "62050"
+    volumes:
+      - ./node-data:/var/lib/pasarguard-node

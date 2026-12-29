@@ -17,6 +17,7 @@ import { useAdmin } from '@/hooks/use-admin'
 import useDirDetection from '@/hooks/use-dir-detection'
 import { useSystemVersion } from '@/hooks/use-system-version'
 import { useVersionCheck } from '@/hooks/use-version-check'
+import { usePendingApplicationsCount } from '@/service/portal'
 import { cn } from '@/lib/utils'
 import { canReadResourcePage, hasPermission, hasScopeAll, isOwner } from '@/utils/rbac'
 import {
@@ -49,6 +50,8 @@ import {
   Settings,
   Settings2,
   Share2Icon,
+  Smartphone,
+  UserCheck,
   UserCog,
   UserKey,
   UserPlus,
@@ -74,6 +77,8 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const canReadTemplates = canReadResourcePage(admin, 'templates')
   const canReadClientTemplates = canReadResourcePage(admin, 'client_templates')
   const canReadNodeLogs = hasPermission(admin, 'nodes', 'logs')
+  const canReadUsers = hasPermission(admin, 'users', 'read')
+  const { data: pendingApplicationsCount } = usePendingApplicationsCount(canReadUsers)
   const canBulkCreateFromTemplate = hasPermission(admin, 'users', 'create') && canReadTemplates
   const canBulkUpdateUsers = hasScopeAll(admin, 'users', 'update')
   const nodeNavItems = [
@@ -202,12 +207,23 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
             },
           ]
         : []),
-      ...(hasPermission(admin, 'users', 'read')
+      ...(canReadUsers
         ? [
             {
               title: 'users',
               url: '/users',
               icon: UsersIcon,
+            },
+            {
+              title: 'applications.title',
+              url: '/applications',
+              icon: UserCheck,
+              badge: pendingApplicationsCount ?? 0,
+            },
+            {
+              title: 'portalUsers.title',
+              url: '/portal-users',
+              icon: Smartphone,
             },
           ]
         : []),

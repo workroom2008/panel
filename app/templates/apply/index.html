@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>申请使用</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f6f8;color:#222}
+  .card{max-width:480px;margin:24px auto;background:#fff;border-radius:12px;padding:24px 20px;box-shadow:0 2px 12px rgba(0,0,0,.06)}
+  h1{font-size:20px;margin:0 0 16px} label{display:block;font-size:14px;margin:14px 0 6px;color:#555}
+  input,textarea{width:100%;padding:11px 12px;border:1px solid #ddd;border-radius:8px;font-size:16px}
+  button{width:100%;margin-top:20px;padding:12px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-size:16px;cursor:pointer}
+  button:disabled{opacity:.5} .row{display:flex;gap:10px;align-items:center} .row input{flex:1}
+  .q{font-size:16px;white-space:nowrap} .msg{margin-top:16px;font-size:14px;line-height:1.7;word-break:break-all}
+  .err{color:#c0392b} code{background:#f0f0f0;padding:2px 6px;border-radius:4px} a{color:#2563eb}
+  hr{border:0;border-top:1px solid #eee;margin:28px 0 4px}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>申请使用</h1>
+  <label>昵称 *</label><input id="name" maxlength="128" placeholder="怎么称呼你">
+  <label>联系方式</label><input id="contact" maxlength="256" placeholder="微信 / Telegram / 邮箱">
+  <label>备注</label><textarea id="note" rows="3" maxlength="1000" placeholder="简单说一下（选填）"></textarea>
+  <label>验证码</label>
+  <div class="row"><span class="q" id="question">加载中…</span><input id="answer" inputmode="numeric" placeholder="答案"></div>
+  <button id="submit">提交申请</button>
+  <div class="msg" id="msg"></div>
+  <hr>
+  <h1 style="margin-top:16px">查询申请状态</h1>
+  <label>查询码</label><input id="query" placeholder="提交后得到的查询码">
+  <button id="check">查询</button>
+  <div class="msg" id="qmsg"></div>
+</div>
+<script>
+let captchaId = "";
+async function loadCaptcha(){
+  const r = await fetch("/api/apply/captcha"); const d = await r.json();
+  captchaId = d.captcha_id; document.getElementById("question").textContent = d.question;
+}
+loadCaptcha();
+const msg = document.getElementById("msg"), qmsg = document.getElementById("qmsg");
+document.getElementById("submit").onclick = async () => {
+  const btn = document.getElementById("submit"); btn.disabled = true; msg.textContent = "";
+  try{
+    const r = await fetch("/api/apply",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+      name:document.getElementById("name").value.trim(),
+      contact:document.getElementById("contact").value.trim(),
+      note:document.getElementById("note").value.trim(),
+      captcha_id:captchaId, captcha_answer:document.getElementById("answer").value.trim()})});
+    const d = await r.json();
+    if(!r.ok) throw new Error(d.detail || "提交失败");
+    msg.innerHTML = "提交成功！你的查询码：<code>"+d.query_code+"</code><br>请保存好，审核通过后用它在下方查询即可拿到订阅链接。";
+    document.getElementById("query").value = d.query_code;
+  }catch(e){ msg.innerHTML = '<span class="err">'+e.message+"</span>"; }
+  btn.disabled = false; loadCaptcha();
+};
+document.getElementById("check").onclick = async () => {
+  const code = document.getElementById("query").value.trim(); qmsg.textContent = "";
+  if(!code) return;
+  try{
+    const r = await fetch("/api/apply/"+encodeURIComponent(code)); const d = await r.json();
+    if(!r.ok) throw new Error(d.detail || "查询失败");
+    if(d.status === "pending") qmsg.textContent = "审核中，请稍后再来查询。";
+    else if(d.status === "rejected") qmsg.textContent = "申请未通过。";
+    else qmsg.innerHTML = "已通过！<br>订阅链接：<code>"+d.subscription_url+"</code><br>设备管理：<a href=\""+d.portal_url+"\">"+d.portal_url+"</a>";
+  }catch(e){ qmsg.innerHTML = '<span class="err">'+e.message+"</span>"; }
+};
+</script>
+</body>
+</html>

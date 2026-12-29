@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from . import (
     admin,
+    apply,
     admin_role,
     api_key,
     client_template,
@@ -40,6 +41,7 @@ routers = [
     user_template.router,
     hwid.router,
     passkey.router,
+    apply.router,
 ]
 
 for router in routers:

@@ -1,3 +1,75 @@
+# PasarGuard 申请审核版（独立 fork 项目）
+
+> 基于开源项目 [PasarGuard/panel](https://github.com/PasarGuard/panel)（AGPL-3.0）魔改的独立项目：
+> 把「用户自助申请 + 管理员审核 + 设备槽管理」与 PasarGuard 整合到一起，
+> 适合朋友/小团队内部共享节点：把申请链接发到群里，朋友自己注册，管理员后台点通过即可。
+> 感谢 PasarGuard 原项目与社区的贡献；本 fork 遵循 AGPL-3.0，源码公开。
+
+## 与官方 PasarGuard 的区别
+
+官方版用户只能由管理员手动创建，设备限制靠客户端上报 HWID（FlClash 等客户端不上报，限不住也看不见）。
+本版新增：
+
+- **自助申请审核**：公开申请页 `/apply`（验证码 + IP 限流防刷），朋友填名字/联系方式提交，
+  管理员在后台「申请审核」页通过/拒绝（侧边栏待审核徽标，可接 Telegram 通知）；
+  通过后朋友凭查询码即可自助拿到订阅链接，无需管理员逐个发放。
+- **设备槽管理**：每人默认 3 台设备（后台可按人调整），每台设备是独立子用户、独立凭据、独立订阅链接；
+  朋友在 portal 页自助添加/移除设备，管理员可一键禁用单台、续期、停用整组。
+  链接被拷到超额设备上也无法新增槽位，禁用后凭据立即失效——真限制，不依赖客户端上报。
+- **设备可见性**：后台「用户设备」页逐台显示已用流量、最后活跃、订阅拉取 IP、客户端类型、订阅链接。
+- 默认到期 30 天、流量不限，均可在审核时或事后调整；环境变量见 `.env.example` 的 HB_ 段。
+
+## 订阅域名 + 节点 IP 约定（重要）
+
+- **订阅链接走域名**：`https://你的域名/...`，由反代 Host 自动拼装，申请通过页与 portal 页给出的都是域名链接。
+- **节点服务器地址填 IP**：在后台 Host 配置里填服务器公网 IP，不要填订阅域名。
+- 这样订阅拉取（HTTPS 域名）与节点连接（IP 直连）互不干扰，避免域名解析、代理套娃导致的冲突。
+
+## 部署教程（Docker）
+
+前置：一台 Linux 服务器、一个解析到本机的域名、Docker 与 Docker Compose。
+
+```bash
+git clone https://github.com/workroom2008/panel.git
+cd panel
+cp docker-compose.example.yml docker-compose.yml
+cp .env.example .env          # 按注释修改，至少改 node 的 API_KEY
+docker compose up -d
+```
+
+然后用 Caddy/Nginx 把域名反代到 `127.0.0.1:8000` 并启用 HTTPS，例如 Caddy：
+
+```
+sub.example.com {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+首次使用：打开 `https://你的域名/dashboard/` 按官方流程创建管理员；
+在后台添加节点（node 容器）与 Host（**地址填服务器 IP**）、建好用户组；
+把 `https://你的域名/apply` 发给朋友即可。
+
+镜像：`ghcr.io/workroom2008/panel:hb-latest`（双架构 amd64/arm64，GitHub Actions 自动构建）。
+从官方版迁移：换镜像重启即可，启动自动跑数据库迁移（只加新表），现有用户/节点/订阅不受影响；
+回滚换回官方镜像即可。
+
+## 申请审核使用流程
+
+1. 管理员把申请链接 `https://你的域名/apply` 发到朋友群。
+2. 朋友打开填名字、联系方式、备注，过验证码提交，保存页面给的查询码。
+3. 管理员后台「申请审核」看到待审核（徽标提醒），点通过（可调设备数/到期天数）或拒绝。
+4. 朋友凭查询码在申请页查询，通过后直接看到订阅链接与 portal 设备页链接；
+   在 portal 页可添加设备（默认最多 3 台），每台复制各自的订阅链接导入客户端。
+5. 管理员在「用户设备」页查看每台流量/IP/活跃，异常设备一键禁用。
+
+## 协议与致谢
+
+本项目是 [PasarGuard/panel](https://github.com/PasarGuard/panel) 的 fork，遵循 AGPL-3.0；
+原项目文档见 https://docs.pasarguard.org 。魔改代码集中在 `app/routers/apply.py`、
+`app/operation/apply.py` 与 dashboard 的 applications/portal-users 页面，便于跟随上游更新。
+
+---
+
 <p align="center">
   <a href="https://github.com/PasarGuard/panel" target="_blank" rel="noopener noreferrer">
     <picture>

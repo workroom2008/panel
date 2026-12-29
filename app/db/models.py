@@ -1102,3 +1102,85 @@ class TempKey(Base):
     expires_at: Mapped[dt] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[dt | None] = mapped_column(DateTime(timezone=True), default=None)
     used_by_ip: Mapped[str | None] = mapped_column(String(45), default=None)
+
+
+# --- HB custom: friend application / portal / device slots ---
+class ApplicationStatus(str, Enum):
+    pending = "pending"
+    approved = "approved"
+    rejected = "rejected"
+
+
+class PortalUserStatus(str, Enum):
+    active = "active"
+    disabled = "disabled"
+
+
+class DeviceSlotStatus(str, Enum):
+    active = "active"
+    disabled = "disabled"
+
+
+class PortalUser(Base, CreatedAtUTCMixin):
+    __tablename__ = "portal_users"
+    __table_args__ = (Index("ix_portal_users_access_token_hash", "access_token_hash"),)
+
+    name: Mapped[str] = mapped_column(String(128))
+    # Only the SHA-256 hash of the portal access token is stored.
+    access_token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    contact: Mapped[str] = mapped_column(String(256), default="")
+    device_limit: Mapped[int] = mapped_column(default=3, server_default="3")
+    expire: Mapped[dt | None] = mapped_column(DateTime(timezone=True), default=None)
+    # 0 means unlimited, matching users.data_limit semantics.
+    data_limit: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    status: Mapped[PortalUserStatus] = mapped_column(
+        SQLEnum(PortalUserStatus, name="portaluserstatus", create_constraint=True),
+        default=PortalUserStatus.active,
+        server_default="active",
+    )
+    devices: Mapped[list["DeviceSlot"]] = relationship(
+        back_populates="portal_user", init=False, default_factory=list, cascade="all, delete-orphan"
+    )
+
+
+class Application(Base, CreatedAtUTCMixin):
+    __tablename__ = "applications"
+    __table_args__ = (
+        Index("ix_applications_query_code", "query_code"),
+        Index("ix_applications_status_created", "status", "created_at"),
+    )
+
+    name: Mapped[str] = mapped_column(String(128))
+    query_code: Mapped[str] = mapped_column(String(64), unique=True)
+    contact: Mapped[str] = mapped_column(String(256), default="")
+    note: Mapped[str] = mapped_column(String(1000), default="")
+    status: Mapped[ApplicationStatus] = mapped_column(
+        SQLEnum(ApplicationStatus, name="applicationstatus", create_constraint=True),
+        default=ApplicationStatus.pending,
+        server_default="pending",
+    )
+    apply_ip: Mapped[str | None] = mapped_column(String(64), default=None)
+    reviewed_at: Mapped[dt | None] = mapped_column(DateTime(timezone=True), default=None)
+    reviewer_admin_id: Mapped[int | None] = fk_id_column("admins.id", ondelete="SET NULL", default=None)
+    portal_user_id: Mapped[int | None] = fk_id_column("portal_users.id", ondelete="SET NULL", default=None)
+    portal_user: Mapped[PortalUser | None] = relationship(init=False)
+
+
+class DeviceSlot(Base, CreatedAtUTCMixin):
+    __tablename__ = "device_slots"
+    __table_args__ = (
+        UniqueConstraint("user_id"),
+        Index("ix_device_slots_portal_user_id", "portal_user_id"),
+    )
+
+    portal_user_id: Mapped[int] = fk_id_column("portal_users.id", ondelete="CASCADE")
+    user_id: Mapped[int] = fk_id_column("users.id", ondelete="CASCADE")
+    label: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[DeviceSlotStatus] = mapped_column(
+        SQLEnum(DeviceSlotStatus, name="deviceslotstatus", create_constraint=True),
+        default=DeviceSlotStatus.active,
+        server_default="active",
+    )
+    disabled_at: Mapped[dt | None] = mapped_column(DateTime(timezone=True), default=None)
+    portal_user: Mapped[PortalUser] = relationship(back_populates="devices", init=False)
+    user: Mapped[User] = relationship(init=False)

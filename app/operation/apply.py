@@ -1,0 +1,615 @@
+"""HB custom: friend application review, portal users and device slots.
+
+Defaults are constants overridable by environment variables (wiring them into
+the settings schema / dashboard would touch the frontend, which is out of
+scope for this change):
+  HB_PORTAL_DEVICE_LIMIT        default device slots per portal user (3)
+  HB_PORTAL_EXPIRE_DAYS         default validity in days (30)
+  HB_PORTAL_GROUP_IDS           comma-separated group ids for new devices
+  HB_PORTAL_TEMPLATE_ID         user template whose groups new devices use
+  HB_APPLY_RATE_LIMIT_PER_HOUR  public applications per IP per hour (5)
+
+Group selection for a new device user, in order:
+  1. HB_PORTAL_GROUP_IDS if set;
+  2. the groups of the template named by HB_PORTAL_TEMPLATE_ID;
+  3. every non-disabled group (ordered by id) -- friends should see all
+     nodes the panel offers; restrict via (1) or (2) if that is too broad.
+If no group is available, creation fails with 400 instead of silently
+creating a user with no nodes.
+
+Portal token: derived as HMAC-SHA256(jwt secret, "hb-portal:" + query_code)
+so the application query page can hand back the portal link after approval
+while only the token hash is stored in portal_users. Consequence: the query
+code is effectively a portal credential, and the token cannot be rotated
+without issuing a new query code.
+"""
+
+import asyncio
+import hashlib
+import hmac
+import os
+import re
+import secrets
+import time
+from base64 import urlsafe_b64encode
+from collections import defaultdict, deque
+from datetime import UTC, datetime as dt, timedelta as td
+from urllib.parse import urlsplit
+
+from fastapi import HTTPException, Request
+from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
+
+from app.db import AsyncSession
+from app.db.crud.admin import build_admin_details
+from app.db.models import (
+    Admin,
+    AdminRole,
+    Application,
+    ApplicationStatus,
+    DeviceSlot,
+    DeviceSlotStatus,
+    Group,
+    PortalUser,
+    PortalUserStatus,
+    User,
+    UserStatus,
+    UserSubscriptionUpdate,
+    UserTemplate,
+)
+from app.models.admin import AdminDetails
+from app.models.user import UserCreate
+from app.node.sync import sync_user
+from app.operation import BaseOperation, OperatorType
+from app.operation.user import UserOperation
+from app.utils.jwt import get_secret_key
+from app.utils.logger import get_logger
+
+logger = get_logger("ApplyOperation")
+
+CAPTCHA_TTL_SECONDS = 300
+_HOST_RE = re.compile(r"^[A-Za-z0-9.\-:\[\]]+$")
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, "") or default)
+    except ValueError:
+        return default
+
+
+DEFAULT_DEVICE_LIMIT = _env_int("HB_PORTAL_DEVICE_LIMIT", 3)
+DEFAULT_EXPIRE_DAYS = _env_int("HB_PORTAL_EXPIRE_DAYS", 30)
+APPLY_RATE_LIMIT_PER_HOUR = _env_int("HB_APPLY_RATE_LIMIT_PER_HOUR", 5)
+
+
+def request_origin(request: Request) -> str:
+    """Public origin (scheme://host) honoring reverse-proxy headers."""
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+    if proto not in ("http", "https"):
+        proto = "https"
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc or "")
+    host = host.split(",")[0].strip()
+    if not host or not _HOST_RE.match(host):
+        host = request.url.netloc
+    return f"{proto}://{host}"
+
+
+def client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()[:64]
+    return (request.client.host if request.client else "unknown")[:64]
+
+
+def _iso(value) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, dt) and value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.isoformat() if isinstance(value, dt) else str(value)
+
+
+class ApplyOperation(BaseOperation):
+    def __init__(self, operator_type: OperatorType = OperatorType.API):
+        super().__init__(operator_type)
+        self.user_operator = UserOperation(operator_type=operator_type)
+        # In-memory captcha store: id -> (answer, expires_at). Single-use.
+        self._captchas: dict[str, tuple[int, float]] = {}
+        # In-memory per-IP application timestamps for rate limiting.
+        self._apply_hits: dict[str, deque] = defaultdict(deque)
+
+    # ---------- captcha / rate limit ----------
+    def new_captcha(self) -> dict:
+        now = time.time()
+        self._captchas = {k: v for k, v in self._captchas.items() if v[1] > now}
+        a, b = secrets.randbelow(9) + 1, secrets.randbelow(9) + 1
+        if secrets.randbelow(2):
+            question, answer = f"{a} + {b} = ?", a + b
+        else:
+            hi, lo = max(a, b), min(a, b)
+            question, answer = f"{hi} - {lo} = ?", hi - lo
+        captcha_id = secrets.token_urlsafe(16)
+        self._captchas[captcha_id] = (answer, now + CAPTCHA_TTL_SECONDS)
+        return {"captcha_id": captcha_id, "question": question}
+
+    def _check_captcha(self, captcha_id: str, answer) -> bool:
+        entry = self._captchas.pop(captcha_id, None)  # single-use: no replay
+        if entry is None or entry[1] < time.time():
+            return False
+        try:
+            return int(str(answer).strip()) == entry[0]
+        except (TypeError, ValueError):
+            return False
+
+    def _check_rate_limit(self, ip: str) -> bool:
+        now = time.time()
+        hits = self._apply_hits[ip]
+        while hits and hits[0] < now - 3600:
+            hits.popleft()
+        if len(hits) >= APPLY_RATE_LIMIT_PER_HOUR:
+            return False
+        hits.append(now)
+        return True
+
+    # ---------- tokens / urls ----------
+    @staticmethod
+    async def portal_token_for(query_code: str) -> str:
+        secret = await get_secret_key()
+        digest = hmac.new(secret.encode(), f"hb-portal:{query_code}".encode(), hashlib.sha256).digest()
+        return urlsafe_b64encode(digest).decode().rstrip("=")
+
+    @staticmethod
+    def _token_hash(token: str) -> str:
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    async def _subscription_url(self, db: AsyncSession, user_id: int, origin: str) -> str | None:
+        from app.db.crud.user import get_user_by_id
+
+        loaded = await get_user_by_id(db, user_id, load_admin_role=True)
+        if loaded is None:
+            return None
+        validated = await self.user_operator.validate_user(loaded, include_subscription_url=False)
+        raw = await UserOperation.generate_subscription_url(validated)
+        path = urlsplit(raw).path or raw
+        if not path.startswith("/"):
+            path = "/" + path
+        return f"{origin}{path}"
+
+    # ---------- helpers ----------
+    async def _owner_admin(self, db: AsyncSession) -> AdminDetails | None:
+        stmt = (
+            select(Admin)
+            .join(AdminRole, Admin.role_id == AdminRole.id)
+            .where(AdminRole.is_owner.is_(True))
+            .options(selectinload(Admin.role))
+            .order_by(Admin.id)
+            .limit(1)
+        )
+        db_admin = (await db.execute(stmt)).scalars().first()
+        return build_admin_details(db_admin) if db_admin else None
+
+    async def _group_ids(self, db: AsyncSession) -> list[int]:
+        env_ids = [p.strip() for p in os.environ.get("HB_PORTAL_GROUP_IDS", "").split(",") if p.strip()]
+        if env_ids:
+            ids = [int(p) for p in env_ids if p.isdigit()]
+            if ids:
+                return ids
+        template_id = _env_int("HB_PORTAL_TEMPLATE_ID", 0)
+        if template_id:
+            template = await db.get(UserTemplate, template_id)
+            if template is not None and template.group_ids:
+                return list(template.group_ids)
+        stmt = select(Group.id).where(Group.is_disabled.is_(False)).order_by(Group.id)
+        return list((await db.execute(stmt)).scalars().all())
+
+    async def _slots(self, db: AsyncSession, portal_user_id: int) -> list[DeviceSlot]:
+        stmt = (
+            select(DeviceSlot)
+            .where(DeviceSlot.portal_user_id == portal_user_id)
+            .options(selectinload(DeviceSlot.user))
+            .order_by(DeviceSlot.id)
+        )
+        return list((await db.execute(stmt)).scalars().all())
+
+    async def _device_dict(self, db: AsyncSession, slot: DeviceSlot, origin: str, *, admin_view: bool) -> dict:
+        user = slot.user
+        data = {
+            "id": slot.id,
+            "label": slot.label,
+            "status": slot.status.value,
+            "username": user.username if user else None,
+            "subscription_url": await self._subscription_url(db, slot.user_id, origin) if user else None,
+            "used_traffic": int(user.used_traffic or 0) if user else 0,
+            "online_at": _iso(user.online_at) if user else None,
+            "created_at": _iso(slot.created_at),
+        }
+        if admin_view:
+            last = None
+            if user:
+                stmt = (
+                    select(UserSubscriptionUpdate)
+                    .where(UserSubscriptionUpdate.user_id == user.id)
+                    .order_by(UserSubscriptionUpdate.created_at.desc(), UserSubscriptionUpdate.id.desc())
+                    .limit(1)
+                )
+                last = (await db.execute(stmt)).scalars().first()
+            data.update(
+                last_sub_ip=last.ip if last else None,
+                last_sub_user_agent=last.user_agent if last else None,
+                last_sub_at=_iso(last.created_at) if last else None,
+            )
+        return data
+
+    async def _create_device(
+        self, db: AsyncSession, portal: PortalUser, label: str, admin: AdminDetails
+    ) -> DeviceSlot:
+        group_ids = await self._group_ids(db)
+        if not group_ids:
+            raise HTTPException(status_code=400, detail="No available group for new device")
+        existing = await self._slots(db, portal.id)
+        seq = len(existing) + 1
+        while True:
+            username = f"portal{portal.id}-d{seq}"
+            taken = (await db.execute(select(User.id).where(User.username == username))).first()
+            if not taken:
+                break
+            seq += 1
+        new_user = UserCreate(
+            username=username,
+            status=UserStatus.active,
+            expire=portal.expire if portal.expire else 0,
+            data_limit=int(portal.data_limit or 0),
+            group_ids=group_ids,
+            note=f"portal:{portal.id} {portal.name}"[:500],
+        )
+        created = await self.user_operator.create_user(db, new_user, admin, skip_role_limits=True)
+        slot = DeviceSlot(
+            portal_user_id=portal.id,
+            user_id=created.id,
+            label=(label or f"设备{seq}")[:64],
+            status=DeviceSlotStatus.active,
+        )
+        db.add(slot)
+        await db.commit()
+        await db.refresh(slot)
+        return slot
+
+    async def _portal_by_token(self, db: AsyncSession, token: str) -> PortalUser:
+        stmt = select(PortalUser).where(PortalUser.access_token_hash == self._token_hash(token))
+        portal = (await db.execute(stmt)).scalars().first()
+        if portal is None:
+            raise HTTPException(status_code=404, detail="Not found")
+        return portal
+
+    async def _sync_slot_user(self, db: AsyncSession, slot: DeviceSlot, portal: PortalUser) -> None:
+        """Push portal expire/status onto the slot's sub-user and sync nodes."""
+        user = slot.user or await db.get(User, slot.user_id)
+        if user is None:
+            return
+        user.expire = portal.expire
+        user.data_limit = int(portal.data_limit or 0)
+        if portal.status == PortalUserStatus.disabled or slot.status == DeviceSlotStatus.disabled:
+            user.status = UserStatus.disabled
+        elif user.status == UserStatus.disabled:
+            user.status = UserStatus.active
+        user.last_status_change = dt.now(UTC)
+        await db.commit()
+        await sync_user(user)
+
+    # ---------- public: apply ----------
+    async def submit_application(self, db: AsyncSession, payload, request: Request) -> dict:
+        ip = client_ip(request)
+        if not self._check_rate_limit(ip):
+            raise HTTPException(status_code=429, detail="Too many applications, try again later")
+        if not self._check_captcha(payload.captcha_id, payload.captcha_answer):
+            raise HTTPException(status_code=400, detail="Captcha incorrect or expired")
+        query_code = secrets.token_urlsafe(24)  # 32 chars
+        app_row = Application(
+            name=payload.name.strip()[:128],
+            contact=(payload.contact or "").strip()[:256],
+            note=(payload.note or "").strip()[:1000],
+            query_code=query_code,
+            status=ApplicationStatus.pending,
+            apply_ip=ip,
+        )
+        db.add(app_row)
+        await db.commit()
+        await db.refresh(app_row)
+        asyncio.create_task(self._notify_new_application(app_row.name, app_row.contact, app_row.note))
+        return {"query_code": query_code}
+
+    async def _notify_new_application(self, name: str, contact: str, note: str) -> None:
+        """Reuse the existing Telegram notification channel (user entity)."""
+        try:
+            from app.notification.client import send_telegram_message
+            from app.notification.helpers import get_telegram_channel
+            from app.settings import notification_settings
+            from app.utils.helpers import escape_tg_html
+
+            settings = await notification_settings()
+            if not settings.notify_telegram:
+                return
+            chat_id, topic_id = get_telegram_channel(settings, "user")
+            n, c, t = escape_tg_html((name, contact or "-", note or "-"))
+            text = (
+                "🆕 #New_Application\n➖➖➖➖➖➖➖➖➖\n"
+                f"<b>Name:</b> <code>{n}</code>\n<b>Contact:</b> <code>{c}</code>\n"
+                f"<b>Note:</b> <code>{t}</code>\n<i>Review it in the dashboard.</i>"
+            )
+            await send_telegram_message(text, chat_id, topic_id)
+        except Exception as err:  # notification must never break applying
+            logger.warning("New-application notification failed: %s", err)
+
+    async def query_application(self, db: AsyncSession, query_code: str, origin: str) -> dict:
+        stmt = select(Application).where(Application.query_code == query_code)
+        app_row = (await db.execute(stmt)).scalars().first()
+        if app_row is None:
+            raise HTTPException(status_code=404, detail="Not found")
+        result = {
+            "status": app_row.status.value,
+            "name": app_row.name,
+            "portal_url": None,
+            "subscription_url": None,
+        }
+        if app_row.status == ApplicationStatus.approved and app_row.portal_user_id:
+            token = await self.portal_token_for(query_code)
+            result["portal_url"] = f"{origin}/portal/{token}"
+            slots = await self._slots(db, app_row.portal_user_id)
+            if slots:
+                result["subscription_url"] = await self._subscription_url(db, slots[0].user_id, origin)
+        return result
+
+    # ---------- public: portal ----------
+    async def portal_view(self, db: AsyncSession, token: str, origin: str) -> dict:
+        portal = await self._portal_by_token(db, token)
+        slots = await self._slots(db, portal.id)
+        return {
+            "name": portal.name,
+            "device_limit": portal.device_limit,
+            "expire": _iso(portal.expire),
+            "data_limit": int(portal.data_limit or 0),
+            "status": portal.status.value,
+            "devices": [await self._device_dict(db, s, origin, admin_view=False) for s in slots],
+        }
+
+    async def portal_add_device(self, db: AsyncSession, token: str, label: str, origin: str) -> dict:
+        portal = await self._portal_by_token(db, token)
+        if portal.status == PortalUserStatus.disabled:
+            raise HTTPException(status_code=403, detail="Portal user is disabled")
+        slots = await self._slots(db, portal.id)
+        if len(slots) >= portal.device_limit:
+            raise HTTPException(status_code=400, detail="Device limit reached")
+        admin = await self._owner_admin(db)
+        if admin is None:
+            raise HTTPException(status_code=500, detail="No owner admin configured")
+        slot = await self._create_device(db, portal, label, admin)
+        slot = (await self._slots(db, portal.id))[-1] if slot.id is None else slot
+        # Reload with user relationship for the response.
+        stmt = select(DeviceSlot).where(DeviceSlot.id == slot.id).options(selectinload(DeviceSlot.user))
+        slot = (await db.execute(stmt)).scalars().first()
+        return await self._device_dict(db, slot, origin, admin_view=False)
+
+    async def portal_delete_device(self, db: AsyncSession, token: str, slot_id: int) -> dict:
+        portal = await self._portal_by_token(db, token)
+        slot = await self._get_slot(db, portal.id, slot_id)
+        await self._remove_slot(db, slot)
+        return {"ok": True}
+
+    async def _get_slot(self, db: AsyncSession, portal_user_id: int, slot_id: int) -> DeviceSlot:
+        stmt = (
+            select(DeviceSlot)
+            .where(DeviceSlot.id == slot_id, DeviceSlot.portal_user_id == portal_user_id)
+            .options(selectinload(DeviceSlot.user))
+        )
+        slot = (await db.execute(stmt)).scalars().first()
+        if slot is None:
+            raise HTTPException(status_code=404, detail="Device not found")
+        return slot
+
+    async def _remove_slot(self, db: AsyncSession, slot: DeviceSlot) -> None:
+        """Delete (not just disable) the sub-user so its credential dies with
+        the slot; traffic history for that device is discarded with it."""
+        user_id = slot.user_id
+        admin = await self._owner_admin(db)
+        await db.delete(slot)
+        await db.commit()
+        if admin is not None:
+            try:
+                await self.user_operator.remove_user_by_id(db, user_id, admin)
+                return
+            except Exception as err:
+                logger.warning("Removing device user %s failed, disabling instead: %s", user_id, err)
+        user = await db.get(User, user_id)
+        if user is not None:
+            user.status = UserStatus.disabled
+            await db.commit()
+            await sync_user(user)
+
+    # ---------- admin ----------
+    async def list_applications(self, db: AsyncSession, status: str | None) -> dict:
+        stmt = select(Application).order_by(Application.created_at.desc(), Application.id.desc())
+        count_stmt = select(func.count(Application.id))
+        if status:
+            try:
+                wanted = ApplicationStatus(status)
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Invalid status")
+            stmt = stmt.where(Application.status == wanted)
+            count_stmt = count_stmt.where(Application.status == wanted)
+        rows = list((await db.execute(stmt.limit(200))).scalars().all())
+        total = int((await db.execute(count_stmt)).scalar() or 0)
+        pending = int(
+            (
+                await db.execute(
+                    select(func.count(Application.id)).where(Application.status == ApplicationStatus.pending)
+                )
+            ).scalar()
+            or 0
+        )
+        items = [
+            {
+                "id": r.id,
+                "name": r.name,
+                "contact": r.contact,
+                "note": r.note,
+                "query_code": r.query_code,
+                "status": r.status.value,
+                "apply_ip": r.apply_ip,
+                "created_at": _iso(r.created_at),
+                "reviewed_at": _iso(r.reviewed_at),
+                "reviewer_admin_id": r.reviewer_admin_id,
+                "portal_user_id": r.portal_user_id,
+            }
+            for r in rows
+        ]
+        return {"items": items, "total": total, "pending_total": pending}
+
+    async def approve_application(
+        self, db: AsyncSession, application_id: int, payload, admin: AdminDetails, origin: str
+    ) -> dict:
+        app_row = await db.get(Application, application_id)
+        if app_row is None:
+            raise HTTPException(status_code=404, detail="Application not found")
+        if app_row.status != ApplicationStatus.pending:
+            raise HTTPException(status_code=400, detail="Application already reviewed")
+        device_limit = payload.device_limit if payload and payload.device_limit else DEFAULT_DEVICE_LIMIT
+        expire_days = payload.expire_days if payload and payload.expire_days else DEFAULT_EXPIRE_DAYS
+        if not await self._group_ids(db):
+            raise HTTPException(status_code=400, detail="No available group for new device")
+        token = await self.portal_token_for(app_row.query_code)
+        # Reuse the portal row if a previous approve attempt created it but
+        # failed before marking the application approved (same token hash).
+        existing = (
+            await db.execute(
+                select(PortalUser).where(PortalUser.access_token_hash == self._token_hash(token))
+            )
+        ).scalars().first()
+        if existing is not None:
+            portal = existing
+            portal.device_limit = max(1, int(device_limit))
+            portal.expire = dt.now(UTC) + td(days=int(expire_days))
+            portal.status = PortalUserStatus.active
+            await db.commit()
+            await db.refresh(portal)
+            owner = await self._owner_admin(db) or admin
+            slots = await self._slots(db, portal.id)
+            slot = slots[0] if slots else await self._create_device(db, portal, "设备1", owner)
+            app_row.status = ApplicationStatus.approved
+            app_row.reviewed_at = dt.now(UTC)
+            app_row.reviewer_admin_id = admin.id
+            app_row.portal_user_id = portal.id
+            await db.commit()
+            return {
+                "portal_url": f"{origin}/portal/{token}",
+                "subscription_url": await self._subscription_url(db, slot.user_id, origin),
+                "query_code": app_row.query_code,
+                "portal_user_id": portal.id,
+            }
+        portal = PortalUser(
+            name=app_row.name,
+            contact=app_row.contact,
+            access_token_hash=self._token_hash(token),
+            device_limit=max(1, int(device_limit)),
+            expire=dt.now(UTC) + td(days=int(expire_days)),
+            data_limit=0,
+            status=PortalUserStatus.active,
+        )
+        db.add(portal)
+        await db.commit()
+        await db.refresh(portal)
+        owner = await self._owner_admin(db) or admin
+        slot = await self._create_device(db, portal, "设备1", owner)
+        app_row.status = ApplicationStatus.approved
+        app_row.reviewed_at = dt.now(UTC)
+        app_row.reviewer_admin_id = admin.id
+        app_row.portal_user_id = portal.id
+        await db.commit()
+        return {
+            "portal_url": f"{origin}/portal/{token}",
+            "subscription_url": await self._subscription_url(db, slot.user_id, origin),
+            "query_code": app_row.query_code,
+            "portal_user_id": portal.id,
+        }
+
+    async def reject_application(self, db: AsyncSession, application_id: int, admin: AdminDetails) -> dict:
+        app_row = await db.get(Application, application_id)
+        if app_row is None:
+            raise HTTPException(status_code=404, detail="Application not found")
+        if app_row.status != ApplicationStatus.pending:
+            raise HTTPException(status_code=400, detail="Application already reviewed")
+        app_row.status = ApplicationStatus.rejected
+        app_row.reviewed_at = dt.now(UTC)
+        app_row.reviewer_admin_id = admin.id
+        await db.commit()
+        return {"ok": True, "status": app_row.status.value}
+
+    async def list_portal_users(self, db: AsyncSession, origin: str) -> dict:
+        stmt = select(PortalUser).order_by(PortalUser.id)
+        portals = list((await db.execute(stmt)).scalars().all())
+        items = []
+        for portal in portals:
+            slots = await self._slots(db, portal.id)
+            items.append(
+                {
+                    "id": portal.id,
+                    "name": portal.name,
+                    "contact": portal.contact,
+                    "device_limit": portal.device_limit,
+                    "expire": _iso(portal.expire),
+                    "data_limit": int(portal.data_limit or 0),
+                    "status": portal.status.value,
+                    "created_at": _iso(portal.created_at),
+                    "devices": [await self._device_dict(db, s, origin, admin_view=True) for s in slots],
+                }
+            )
+        return {"items": items, "total": len(items)}
+
+    async def update_portal_user(self, db: AsyncSession, portal_user_id: int, payload, origin: str) -> dict:
+        portal = await db.get(PortalUser, portal_user_id)
+        if portal is None:
+            raise HTTPException(status_code=404, detail="Portal user not found")
+        fields = payload.model_fields_set if payload else set()
+        if "device_limit" in fields and payload.device_limit is not None:
+            # Lowering the limit never deletes existing devices; it only
+            # blocks adding new ones until slots drop below the limit.
+            portal.device_limit = max(0, int(payload.device_limit))
+        if "expire" in fields:
+            portal.expire = payload.expire
+        if "data_limit" in fields and payload.data_limit is not None:
+            portal.data_limit = max(0, int(payload.data_limit))
+        if "status" in fields and payload.status:
+            try:
+                portal.status = PortalUserStatus(payload.status)
+            except ValueError:
+                raise HTTPException(status_code=400, detail="Invalid status")
+        await db.commit()
+        for slot in await self._slots(db, portal.id):
+            await self._sync_slot_user(db, slot, portal)
+        slots = await self._slots(db, portal.id)
+        return {
+            "id": portal.id,
+            "name": portal.name,
+            "contact": portal.contact,
+            "device_limit": portal.device_limit,
+            "expire": _iso(portal.expire),
+            "data_limit": int(portal.data_limit or 0),
+            "status": portal.status.value,
+            "created_at": _iso(portal.created_at),
+            "devices": [await self._device_dict(db, s, origin, admin_view=True) for s in slots],
+        }
+
+    async def set_slot_disabled(
+        self, db: AsyncSession, portal_user_id: int, slot_id: int, disabled: bool, origin: str
+    ) -> dict:
+        portal = await db.get(PortalUser, portal_user_id)
+        if portal is None:
+            raise HTTPException(status_code=404, detail="Portal user not found")
+        slot = await self._get_slot(db, portal_user_id, slot_id)
+        slot.status = DeviceSlotStatus.disabled if disabled else DeviceSlotStatus.active
+        slot.disabled_at = dt.now(UTC) if disabled else None
+        await db.commit()
+        await self._sync_slot_user(db, slot, portal)
+        stmt = select(DeviceSlot).where(DeviceSlot.id == slot.id).options(selectinload(DeviceSlot.user))
+        slot = (await db.execute(stmt)).scalars().first()
+        return await self._device_dict(db, slot, origin, admin_view=True)

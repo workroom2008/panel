@@ -6,6 +6,7 @@ import {
   SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuAction,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -24,6 +25,8 @@ export function NavMain({
     url: string
     icon: LucideIcon
     isActive?: boolean
+    /** Optional count badge shown at the trailing edge (hidden when 0/undefined). */
+    badge?: number
     items?: {
       title: string
       url: string
@@ -51,13 +54,14 @@ export function NavMain({
               <CollapsibleTrigger asChild>
                 <NavLink to={item.url} onClick={handleNavigation}>
                   {({ isActive }) => (
-                    <SidebarMenuButton tooltip={t(item.title)} isActive={isActive}>
+                    <SidebarMenuButton tooltip={t(item.title)} isActive={isActive} className={item.badge ? 'ltr:pr-8 rtl:pl-8' : undefined}>
                       <item.icon />
                       <span>{t(item.title)}</span>
                     </SidebarMenuButton>
                   )}
                 </NavLink>
               </CollapsibleTrigger>
+              {item.badge ? <SidebarMenuBadge className="bg-primary text-primary-foreground top-1.5">{item.badge > 99 ? '99+' : item.badge}</SidebarMenuBadge> : null}
               {item.items?.length ? (
                 <>
                   <CollapsibleTrigger asChild>

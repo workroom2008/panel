@@ -1,0 +1,377 @@
+import { CopyButton } from '@/components/common/copy-button'
+import PageHeader from '@/components/layout/page-header'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { TooltipProvider } from '@/components/ui/tooltip'
+import { PortalStatusBadge } from '@/features/portal/components/portal-shared'
+import { formatPortalDateTime, portalDateToMs } from '@/features/portal/portal-format'
+import { cn } from '@/lib/utils'
+import { getPortalErrorMessage, usePortalUsers, useSetPortalDeviceEnabled, useUpdatePortalUser, type PortalDevice, type PortalUser, type UpdatePortalUserPayload } from '@/service/portal'
+import { formatBytes } from '@/utils/formatByte'
+import { AlertTriangle, ChevronDown, Power, RefreshCw, Search } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+
+function toDateInputValue(ms: number): string {
+  const date = new Date(ms)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+export default function PortalUsersPage() {
+  const { t } = useTranslation()
+  const { data: users = [], isLoading, isFetching, isError, error, refetch } = usePortalUsers()
+  const updateMutation = useUpdatePortalUser()
+  const deviceEnabledMutation = useSetPortalDeviceEnabled()
+
+  const [search, setSearch] = useState('')
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set())
+  const [editing, setEditing] = useState<PortalUser | null>(null)
+  const [deviceLimit, setDeviceLimit] = useState('')
+  const [expireDate, setExpireDate] = useState('')
+  const [initialExpireDate, setInitialExpireDate] = useState('')
+  const [togglingGroup, setTogglingGroup] = useState<PortalUser | null>(null)
+  const [pendingDeviceId, setPendingDeviceId] = useState<number | null>(null)
+
+  const filteredUsers = useMemo(() => {
+    const keyword = search.trim().toLowerCase()
+    if (!keyword) return users
+    return users.filter(user => user.name.toLowerCase().includes(keyword) || (user.contact ?? '').toLowerCase().includes(keyword))
+  }, [users, search])
+
+  const toggleExpanded = (id: number) => {
+    setExpandedIds(previous => {
+      const next = new Set(previous)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const openEdit = (user: PortalUser) => {
+    setDeviceLimit(String(user.device_limit))
+    const expireMs = portalDateToMs(user.expire)
+    const initialDate = expireMs ? toDateInputValue(expireMs) : ''
+    setExpireDate(initialDate)
+    setInitialExpireDate(initialDate)
+    setEditing(user)
+  }
+
+  const extendExpireDate = (days: number) => {
+    const currentMs = expireDate ? new Date(`${expireDate}T23:59:59`).getTime() : null
+    const baseMs = Math.max(Date.now(), currentMs ?? 0)
+    setExpireDate(toDateInputValue(baseMs + days * 24 * 60 * 60 * 1000))
+  }
+
+  const editingDeviceCount = editing?.devices.length ?? 0
+  const parsedEditingLimit = Number.parseInt(deviceLimit, 10)
+  const limitBelowDeviceCount = editing !== null && Number.isInteger(parsedEditingLimit) && parsedEditingLimit < editingDeviceCount
+
+  const handleSaveEdit = async () => {
+    if (!editing) return
+    if (!Number.isInteger(parsedEditingLimit) || parsedEditingLimit < 1) {
+      toast.error(t('portalUsers.invalidDeviceLimit'))
+      return
+    }
+    const payload: UpdatePortalUserPayload = {}
+    if (parsedEditingLimit !== editing.device_limit) payload.device_limit = parsedEditingLimit
+    if (expireDate && expireDate !== initialExpireDate) {
+      // End of the chosen day in local time, sent as unix seconds. Only sent
+      // when the date actually changed, so editing the device limit alone
+      // never shifts the existing expiry.
+      const expireMs = new Date(`${expireDate}T23:59:59`).getTime()
+      if (Number.isNaN(expireMs)) {
+        toast.error(t('portalUsers.invalidExpireDate'))
+        return
+      }
+      payload.expire = Math.floor(expireMs / 1000)
+    }
+    if (Object.keys(payload).length === 0) {
+      setEditing(null)
+      return
+    }
+    try {
+      await updateMutation.mutateAsync({ id: editing.id, payload })
+      setEditing(null)
+      toast.success(t('portalUsers.updateSuccess'))
+    } catch (err) {
+      toast.error(t('portalUsers.updateFailed'), { description: getPortalErrorMessage(err) })
+    }
+  }
+
+  const handleToggleGroup = async () => {
+    if (!togglingGroup) return
+    const nextStatus = togglingGroup.status === 'disabled' ? 'active' : 'disabled'
+    try {
+      await updateMutation.mutateAsync({ id: togglingGroup.id, payload: { status: nextStatus } })
+      setTogglingGroup(null)
+      toast.success(t(nextStatus === 'disabled' ? 'portalUsers.disableGroupSuccess' : 'portalUsers.enableGroupSuccess'))
+    } catch (err) {
+      toast.error(t('portalUsers.updateFailed'), { description: getPortalErrorMessage(err) })
+    }
+  }
+
+  const handleToggleDevice = async (user: PortalUser, device: PortalDevice) => {
+    const enabled = device.status === 'disabled'
+    setPendingDeviceId(device.id)
+    try {
+      await deviceEnabledMutation.mutateAsync({ userId: user.id, slotId: device.id, enabled })
+      toast.success(t(enabled ? 'portalUsers.enableDeviceSuccess' : 'portalUsers.disableDeviceSuccess'))
+    } catch (err) {
+      toast.error(t('portalUsers.updateFailed'), { description: getPortalErrorMessage(err) })
+    } finally {
+      setPendingDeviceId(null)
+    }
+  }
+
+  return (
+    <div className="flex w-full flex-col items-start gap-2">
+      <div className="w-full transform-gpu">
+        <PageHeader title="portalUsers.title" description="portalUsers.description" />
+        <Separator />
+      </div>
+
+      <div className="w-full p-4">
+        <div className="flex transform-gpu flex-col gap-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-0 flex-1 sm:max-w-xs">
+              <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2" />
+              <Input value={search} onChange={event => setSearch(event.target.value)} placeholder={t('portalUsers.searchPlaceholder')} className="pl-9" />
+            </div>
+            <Button type="button" variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+              <RefreshCw className={cn('h-4 w-4', isFetching && 'animate-spin')} />
+              <span>{t('applications.refresh')}</span>
+            </Button>
+          </div>
+
+          {isError ? (
+            <Card>
+              <CardContent className="space-y-4 p-8 text-center">
+                <p className="text-muted-foreground">{getPortalErrorMessage(error) ?? t('portalUsers.loadFailed')}</p>
+                <Button type="button" variant="outline" size="sm" onClick={() => refetch()}>
+                  {t('applications.retry')}
+                </Button>
+              </CardContent>
+            </Card>
+          ) : isLoading ? (
+            Array.from({ length: 3 }).map((_, index) => (
+              <Card key={index}>
+                <CardContent className="p-4">
+                  <Skeleton className="h-16 w-full" />
+                </CardContent>
+              </Card>
+            ))
+          ) : filteredUsers.length === 0 ? (
+            <Card>
+              <CardContent className="text-muted-foreground p-8 text-center">{t(users.length === 0 ? 'portalUsers.empty' : 'noResults')}</CardContent>
+            </Card>
+          ) : (
+            filteredUsers.map(user => {
+              const expanded = expandedIds.has(user.id)
+              const expireMs = portalDateToMs(user.expire)
+              const isExpired = expireMs !== null && expireMs < Date.now()
+              const overLimit = user.devices.length > user.device_limit
+              return (
+                <Card key={user.id} className="overflow-hidden">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
+                    <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left" onClick={() => toggleExpanded(user.id)} aria-expanded={expanded}>
+                      <ChevronDown className={cn('h-4 w-4 shrink-0 transition-transform', expanded && 'rotate-180')} />
+                      <span className="min-w-0">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium break-all">{user.name}</span>
+                          <PortalStatusBadge status={user.status} />
+                        </span>
+                        {user.contact ? <span className="text-muted-foreground block truncate text-sm">{user.contact}</span> : null}
+                      </span>
+                    </button>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                      <span className="whitespace-nowrap">
+                        <span className="text-muted-foreground">{t('portalUsers.devices')}: </span>
+                        <Badge variant={overLimit ? 'red' : 'secondary'}>
+                          {user.devices.length} / {user.device_limit}
+                        </Badge>
+                      </span>
+                      <span className="whitespace-nowrap">
+                        <span className="text-muted-foreground">{t('portalUsers.expire')}: </span>
+                        <span className={cn(isExpired && 'text-destructive font-medium')}>{expireMs ? formatPortalDateTime(user.expire) : t('unlimited')}</span>
+                      </span>
+                      {user.data_limit ? (
+                        <span className="whitespace-nowrap">
+                          <span className="text-muted-foreground">{t('portalUsers.dataLimit')}: </span>
+                          {formatBytes(user.data_limit)}
+                        </span>
+                      ) : null}
+                    </div>
+
+                    <div className="flex shrink-0 gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={() => openEdit(user)}>
+                        {t('portalUsers.manage')}
+                      </Button>
+                      <Button type="button" size="sm" variant={user.status === 'disabled' ? 'default' : 'outline'} onClick={() => setTogglingGroup(user)}>
+                        <Power className="h-4 w-4" />
+                        <span>{t(user.status === 'disabled' ? 'portalUsers.enableGroup' : 'portalUsers.disableGroup')}</span>
+                      </Button>
+                    </div>
+                  </div>
+
+                  {expanded ? (
+                    <div className="border-t">
+                      {user.devices.length === 0 ? (
+                        <p className="text-muted-foreground p-4 text-sm">{t('portalUsers.noDevices')}</p>
+                      ) : (
+                        <TooltipProvider>
+                          <Table className="min-w-[900px]">
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>{t('portalUsers.deviceLabel')}</TableHead>
+                                <TableHead>{t('username')}</TableHead>
+                                <TableHead>{t('status')}</TableHead>
+                                <TableHead>{t('portalUsers.usedTraffic')}</TableHead>
+                                <TableHead>{t('lastOnline')}</TableHead>
+                                <TableHead>{t('portalUsers.lastSubIp')}</TableHead>
+                                <TableHead>{t('portalUsers.client')}</TableHead>
+                                <TableHead>{t('applications.subscriptionUrl')}</TableHead>
+                                <TableHead className="text-right">{t('actions')}</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {user.devices.map(device => (
+                                <TableRow key={device.id}>
+                                  <TableCell className="max-w-[160px]">
+                                    <span className="block truncate" title={device.label ?? undefined}>
+                                      {device.label || '—'}
+                                    </span>
+                                  </TableCell>
+                                  <TableCell className="font-mono text-xs whitespace-nowrap">{device.username || '—'}</TableCell>
+                                  <TableCell>
+                                    <PortalStatusBadge status={device.status} />
+                                  </TableCell>
+                                  <TableCell className="whitespace-nowrap">{formatBytes(device.used_traffic ?? 0)}</TableCell>
+                                  <TableCell className="whitespace-nowrap">{formatPortalDateTime(device.online_at)}</TableCell>
+                                  <TableCell className="whitespace-nowrap">
+                                    <span className="font-mono text-xs">{device.last_sub_ip || '—'}</span>
+                                    {device.last_sub_at ? <span className="text-muted-foreground block text-xs">{formatPortalDateTime(device.last_sub_at)}</span> : null}
+                                  </TableCell>
+                                  <TableCell className="max-w-[200px]">
+                                    <span className="block truncate" title={device.last_sub_user_agent ?? undefined}>
+                                      {device.last_sub_user_agent || '—'}
+                                    </span>
+                                  </TableCell>
+                                  <TableCell>
+                                    {device.subscription_url ? (
+                                      <span className="flex max-w-[220px] items-center gap-1">
+                                        <span className="min-w-0 flex-1 truncate font-mono text-xs" title={device.subscription_url}>
+                                          {device.subscription_url}
+                                        </span>
+                                        <CopyButton value={device.subscription_url} showToast />
+                                      </span>
+                                    ) : (
+                                      '—'
+                                    )}
+                                  </TableCell>
+                                  <TableCell className="text-right">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant={device.status === 'disabled' ? 'default' : 'outline'}
+                                      disabled={pendingDeviceId === device.id}
+                                      isLoading={pendingDeviceId === device.id}
+                                      onClick={() => void handleToggleDevice(user, device)}
+                                    >
+                                      {t(device.status === 'disabled' ? 'portalUsers.enableDevice' : 'portalUsers.disableDevice')}
+                                    </Button>
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </TooltipProvider>
+                      )}
+                    </div>
+                  ) : null}
+                </Card>
+              )
+            })
+          )}
+        </div>
+      </div>
+
+      <Dialog open={editing !== null} onOpenChange={open => !open && setEditing(null)}>
+        <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{t('portalUsers.manageTitle', { name: editing?.name ?? '' })}</DialogTitle>
+            <DialogDescription>{t('portalUsers.manageDescription')}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="portal-device-limit">{t('applications.deviceLimit')}</Label>
+              <Input id="portal-device-limit" type="number" min={1} step={1} inputMode="numeric" value={deviceLimit} onChange={event => setDeviceLimit(event.target.value)} />
+              {limitBelowDeviceCount ? (
+                <p className="flex items-start gap-1.5 text-sm text-amber-600 dark:text-amber-400">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{t('portalUsers.limitBelowDeviceCount', { count: editingDeviceCount })}</span>
+                </p>
+              ) : null}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="portal-expire-date">{t('portalUsers.expireDate')}</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input id="portal-expire-date" type="date" value={expireDate} onChange={event => setExpireDate(event.target.value)} className="min-w-0 flex-1" />
+                <Button type="button" size="sm" variant="outline" onClick={() => extendExpireDate(30)}>
+                  +30{t('portalUsers.days')}
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => extendExpireDate(90)}>
+                  +90{t('portalUsers.days')}
+                </Button>
+              </div>
+              {!expireDate ? <p className="text-muted-foreground text-sm">{t('portalUsers.noExpireHint')}</p> : null}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setEditing(null)} disabled={updateMutation.isPending}>
+              {t('cancel')}
+            </Button>
+            <Button type="button" onClick={() => void handleSaveEdit()} isLoading={updateMutation.isPending} disabled={updateMutation.isPending}>
+              {t('save')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={togglingGroup !== null} onOpenChange={open => !open && setTogglingGroup(null)}>
+        <AlertDialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t(togglingGroup?.status === 'disabled' ? 'portalUsers.enableGroupTitle' : 'portalUsers.disableGroupTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t(togglingGroup?.status === 'disabled' ? 'portalUsers.enableGroupPrompt' : 'portalUsers.disableGroupPrompt', {
+                name: togglingGroup?.name ?? '',
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={updateMutation.isPending}>{t('cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={updateMutation.isPending}
+              onClick={event => {
+                event.preventDefault()
+                void handleToggleGroup()
+              }}
+            >
+              {t(togglingGroup?.status === 'disabled' ? 'portalUsers.enableGroup' : 'portalUsers.disableGroup')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}
