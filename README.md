@@ -28,7 +28,9 @@
 - **Clash 分流规则模板**：默认 Clash Meta 订阅自带分流组（选择节点、📺动画疯、
   🎮Steam 登录/下载默认直连、🎮Steam 商店/社区、Cloudflare、OneDrive、
   🎓学术网站默认直连、🇨🇳国内网站默认直连、🛑拦截广告、GFWList 走节点、兜底默认直连），
-  国内流量不进隧道，省流量。规则集来自
+  国内流量不进隧道，省流量。Telegram 域名/DC IP 显式走节点（App 直连 IP 不走域名，
+  GFWList 匹配不到）；微信/腾讯图片 CDN（qpic.cn、qlogo.cn、tc.qq.com、wx.qq.com 等）
+  显式走国内直连（direct 规则集不含这些域名，兜底切节点时图片会绕代理）。规则集来自
   [Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules)
   （gfw/direct/reject/proxy/private/cncidr/lancidr，经 jsDelivr CDN 每日自动更新），
   GeoIP/GeoSite 数据来自 MetaCubeX/meta-rules-dat。

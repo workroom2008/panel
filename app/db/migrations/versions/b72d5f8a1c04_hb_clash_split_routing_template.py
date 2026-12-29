@@ -204,6 +204,15 @@ rules:
   - IP-CIDR6,2001:b28:f23d::/48,选择节点,no-resolve
   - IP-CIDR6,2001:b28:f23f::/48,选择节点,no-resolve
   - IP-CIDR6,2a0a:f280::/32,选择节点,no-resolve
+  - DOMAIN-SUFFIX,qpic.cn,🇨🇳国内网站
+  - DOMAIN-SUFFIX,qlogo.cn,🇨🇳国内网站
+  - DOMAIN-SUFFIX,tc.qq.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,wx.qq.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,weixin.qq.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,weixinbridge.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,servicewechat.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,gtimg.cn,🇨🇳国内网站
+  - DOMAIN-SUFFIX,gtimg.com,🇨🇳国内网站
   - RULE-SET,direct,🇨🇳国内网站
   - RULE-SET,cncidr,🇨🇳国内网站,no-resolve
   - GEOIP,CN,🇨🇳国内网站,no-resolve
