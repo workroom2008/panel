@@ -336,13 +336,23 @@ export const UserSubscriptionClientsModal: FC<UserSubscriptionClientsModalProps>
           </span>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Badge variant="secondary" className="bg-orange-500 text-xs text-white hover:bg-orange-600">
             v{version}
           </Badge>
           <Badge variant="secondary" className={`text-xs text-white ${getOSBadgeColor(os)}`}>
             {os}
           </Badge>
+          {(update.pull_count ?? 1) > 1 && (
+            <Badge variant="outline" className="text-xs">
+              {t('subscriptionClients.pullCount', { defaultValue: '{{count}} pulls', count: update.pull_count })}
+            </Badge>
+          )}
+          {update.via_node && (
+            <Badge variant="outline" className="text-muted-foreground text-xs">
+              {t('subscriptionClients.viaNode', { defaultValue: 'via node' })}
+            </Badge>
+          )}
         </div>
 
         <TooltipProvider>

@@ -1,4 +1,5 @@
 import asyncio
+import ipaddress
 import re
 import secrets
 import warnings
@@ -8,6 +9,7 @@ from typing import Literal
 
 from fastapi import HTTPException
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app import notification
@@ -56,7 +58,7 @@ from app.db.crud.user import (
     set_owner,
 )
 from app.db.crud.wireguard import ensure_wireguard_subnet_pools
-from app.db.models import User, UserStatus, UserTemplate
+from app.db.models import ProxyHost, User, UserStatus, UserTemplate
 from app.models.admin import AdminDetails
 from app.models.proxy import ProxyTable
 from app.models.settings import HWIDSettings
@@ -2086,6 +2088,31 @@ class UserOperation(BaseOperation):
         self, db: AsyncSession, db_user: User, offset: int = 0, limit: int = 10
     ) -> UserSubscriptionUpdateList:
         user_sub_data, count = await get_users_sub_update_list(db, user_id=db_user.id, offset=offset, limit=limit)
+        # Mark fetches that looped back through the node itself
+        # (loopback / link-local / own host address) so the dialog can
+        # label them instead of counting them as a separate client.
+        self_ips: set[str] = set()
+        for addresses in (await db.execute(select(ProxyHost.address))).scalars().all():
+            for address in addresses or []:
+                try:
+                    ipaddress.ip_address(address)
+                    self_ips.add(address)
+                except ValueError:
+                    pass
+
+        def _via_node(ip: str | None) -> bool:
+            if not ip:
+                return False
+            if ip in self_ips:
+                return True
+            try:
+                parsed = ipaddress.ip_address(ip)
+            except ValueError:
+                return False
+            return parsed.is_loopback or parsed.is_unspecified or parsed.is_link_local
+
+        for item in user_sub_data:
+            item["via_node"] = _via_node(item.get("ip"))
         return UserSubscriptionUpdateList(updates=user_sub_data, count=count)
 
     async def get_users_sub_update_list(

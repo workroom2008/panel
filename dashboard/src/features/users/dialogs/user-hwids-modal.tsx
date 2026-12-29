@@ -182,6 +182,11 @@ export function UserHwidsModal({ isOpen, onOpenChange, userId, username }: UserH
                 <div className="text-muted-foreground flex h-40 flex-col items-center justify-center gap-2 text-center">
                   <Fingerprint className="h-8 w-8" />
                   <p className="text-sm">{t('hwids.empty', { defaultValue: 'No hardware IDs registered yet' })}</p>
+                  <p className="max-w-sm text-xs">
+                    {t('hwids.notReported', {
+                      defaultValue: 'Client did not report a hardware ID (FlClash / v2rayA do not send one). Device limits are enforced by device slots instead.',
+                    })}
+                  </p>
                 </div>
               )}
 

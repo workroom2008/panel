@@ -2635,6 +2635,8 @@ export interface UserSubscriptionUpdateSchema {
   user_agent: string;
   ip?: string | null;
   hwid?: string | null;
+  pull_count?: number;
+  via_node?: boolean;
 }
 
 export interface UserSubscriptionUpdateList {

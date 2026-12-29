@@ -352,6 +352,9 @@ class UserSubscriptionUpdateSchema(BaseModel):
     user_agent: str
     ip: str | None = Field(default=None)
     hwid: str | None = Field(default=None)
+    # Aggregated client view (hb10): one entry per UA+IP+HWID group.
+    pull_count: int = Field(default=1)
+    via_node: bool = Field(default=False)
 
     model_config = ConfigDict(from_attributes=True)
 

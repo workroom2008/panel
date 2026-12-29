@@ -2119,6 +2119,7 @@
     "reset": "全部重置",
     "loadFailed": "加载硬件 ID 失败",
     "empty": "尚未注册硬件 ID",
+    "notReported": "客户端未上报硬件 ID（FlClash / v2rayA 不发送）。设备限制由设备槽执行，不受影响。",
     "deleteTitle": "删除硬件 ID",
     "deletePrompt": "此设备需要在下次订阅请求时重新注册。",
     "deleteSuccess": "硬件 ID 已删除",
@@ -2141,7 +2142,9 @@
     "error": "加载订阅客户端失败",
     "ipAddress": "IP 地址",
     "copyIp": "点击复制 IP 地址",
-    "ipCopied": "IP 地址已复制到剪贴板"
+    "ipCopied": "IP 地址已复制到剪贴板",
+    "pullCount": "拉取 {{count}} 次",
+    "viaNode": "经节点绕回"
   },
   "userAllIPs": {
     "title": "IP 地址 - {{username}}",

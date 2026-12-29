@@ -2172,7 +2172,9 @@
     "error": "Failed to load subscription clients",
     "ipAddress": "IP Address",
     "copyIp": "Click to copy IP address",
-    "ipCopied": "IP address copied to clipboard"
+    "ipCopied": "IP address copied to clipboard",
+    "pullCount": "{{count}} pulls",
+    "viaNode": "via node"
   },
   "userAllIPs": {
     "title": "IP Addresses - {{username}}",

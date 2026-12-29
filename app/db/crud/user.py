@@ -1651,15 +1651,32 @@ async def user_sub_update(
 
 async def get_users_sub_update_list(
     db: AsyncSession, user_id: int, offset: int = 0, limit: int = 10
-) -> tuple[Sequence[UserSubscriptionUpdate], int]:
-    stmt = (
-        select(UserSubscriptionUpdate)
+) -> tuple[list[dict], int]:
+    """Aggregated subscription clients (hb10).
+
+    One entry per (user_agent, ip, hwid) group with the latest fetch
+    time and total pull count, instead of one entry per fetch. The
+    subscription-clients dialog is the only consumer of this list.
+    """
+    grouped = (
+        select(
+            UserSubscriptionUpdate.user_agent,
+            UserSubscriptionUpdate.ip,
+            UserSubscriptionUpdate.hwid,
+            func.max(UserSubscriptionUpdate.created_at).label("created_at"),
+            func.count().label("pull_count"),
+        )
         .where(UserSubscriptionUpdate.user_id == user_id)
-        .order_by(desc(UserSubscriptionUpdate.created_at))
+        .group_by(
+            UserSubscriptionUpdate.user_agent,
+            UserSubscriptionUpdate.ip,
+            UserSubscriptionUpdate.hwid,
+        )
     )
+    stmt = grouped.order_by(desc("created_at"))
 
     async with _subscription_update_read_session(db) as read_db:
-        result = await read_db.execute(select(func.count()).select_from(stmt.subquery()))
+        result = await read_db.execute(select(func.count()).select_from(grouped.subquery()))
         count = result.scalar() or 0
 
         if offset:
@@ -1667,9 +1684,9 @@ async def get_users_sub_update_list(
         if limit:
             stmt = stmt.limit(limit)
 
-        result = (await read_db.execute(stmt)).unique().scalars().all()
+        rows = (await read_db.execute(stmt)).all()
 
-    return result, count
+    return [dict(row._mapping) for row in rows], count
 
 
 def _subscription_update_from_clause(
