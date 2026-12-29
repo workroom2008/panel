@@ -61,6 +61,7 @@ from app.models.admin import AdminDetails
 from app.models.user import UserCreate
 from app.node.sync import sync_user
 from app.operation import BaseOperation, OperatorType
+from app.operation.pinyin_data import PINYIN
 from app.operation.user import UserOperation
 from app.utils.jwt import get_secret_key
 from app.utils.logger import get_logger
@@ -100,6 +101,20 @@ def client_ip(request: Request) -> str:
     if forwarded:
         return forwarded.split(",")[0].strip()[:64]
     return (request.client.host if request.client else "unknown")[:64]
+
+
+def slugify_name(text: str) -> str:
+    """Readable username slug: ASCII kept, Chinese -> pinyin, rest -> '-'."""
+    parts: list[str] = []
+    for ch in (text or "").strip().lower():
+        if ch.isascii() and ch.isalnum():
+            parts.append(ch)
+        elif ch in PINYIN:
+            parts.append(PINYIN[ch])
+        elif parts and parts[-1] != "-":
+            parts.append("-")
+    slug = re.sub(r"-+", "-", "".join(parts)).strip("-")
+    return slug[:32].strip("-")
 
 
 def _iso(value) -> str | None:
@@ -248,9 +263,13 @@ class ApplyOperation(BaseOperation):
         if not group_ids:
             raise HTTPException(status_code=400, detail="No available group for new device")
         existing = await self._slots(db, portal.id)
+        # Readable username: nickname slug + device sequence (hongbo-1).
+        # Same nickname from another person just continues the numbering;
+        # the note below always carries the real nickname + device label.
+        base = slugify_name(portal.name) or slugify_name((portal.contact or "").split("@")[0]) or f"portal{portal.id}"
         seq = len(existing) + 1
         while True:
-            username = f"portal{portal.id}-d{seq}"
+            username = f"{base}-{seq}"
             taken = (await db.execute(select(User.id).where(User.username == username))).first()
             if not taken:
                 break
@@ -261,7 +280,7 @@ class ApplyOperation(BaseOperation):
             expire=portal.expire,  # None = never expires
             data_limit=int(portal.data_limit or 0),
             group_ids=group_ids,
-            note=f"portal:{portal.id} {portal.name}"[:500],
+            note=f"{portal.name} · {label or f'设备{seq}'}"[:500],
         )
         created = await self.user_operator.create_user(db, new_user, admin, skip_role_limits=True)
         slot = DeviceSlot(
