@@ -1654,39 +1654,49 @@ async def get_users_sub_update_list(
 ) -> tuple[list[dict], int]:
     """Aggregated subscription clients (hb10).
 
-    One entry per (user_agent, ip, hwid) group with the latest fetch
-    time and total pull count, instead of one entry per fetch. The
-    subscription-clients dialog is the only consumer of this list.
+    One entry per (client, ip, hwid) group with the latest fetch time
+    and total pull count, instead of one entry per fetch. The client
+    key is the first UA token (name/version), so UA variants of the
+    same app (e.g. "FlClash/v0.9.7" vs "FlClash/v0.9.7 clash-verge
+    Platform/android") merge into one client. The subscription-
+    clients dialog is the only consumer of this list.
     """
-    grouped = (
+    stmt = (
         select(
             UserSubscriptionUpdate.user_agent,
             UserSubscriptionUpdate.ip,
             UserSubscriptionUpdate.hwid,
-            func.max(UserSubscriptionUpdate.created_at).label("created_at"),
-            func.count().label("pull_count"),
+            UserSubscriptionUpdate.created_at,
         )
         .where(UserSubscriptionUpdate.user_id == user_id)
-        .group_by(
-            UserSubscriptionUpdate.user_agent,
-            UserSubscriptionUpdate.ip,
-            UserSubscriptionUpdate.hwid,
-        )
+        .order_by(desc(UserSubscriptionUpdate.created_at))
     )
-    stmt = grouped.order_by(desc("created_at"))
-
     async with _subscription_update_read_session(db) as read_db:
-        result = await read_db.execute(select(func.count()).select_from(grouped.subquery()))
-        count = result.scalar() or 0
-
-        if offset:
-            stmt = stmt.offset(offset)
-        if limit:
-            stmt = stmt.limit(limit)
-
         rows = (await read_db.execute(stmt)).all()
 
-    return [dict(row._mapping) for row in rows], count
+    groups: dict[tuple, dict] = {}
+    for user_agent, ip, hwid, created_at in rows:
+        client_key = (user_agent or "").split(" ")[0]
+        key = (client_key, ip, hwid)
+        group = groups.get(key)
+        if group is None:
+            groups[key] = {
+                "created_at": created_at,
+                "user_agent": user_agent,
+                "ip": ip,
+                "hwid": hwid,
+                "pull_count": 1,
+            }
+        else:
+            group["pull_count"] += 1
+
+    result = sorted(groups.values(), key=lambda g: g["created_at"], reverse=True)
+    count = len(result)
+    if offset:
+        result = result[offset:]
+    if limit:
+        result = result[:limit]
+    return result, count
 
 
 def _subscription_update_from_clause(
