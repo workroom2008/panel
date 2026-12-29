@@ -22,10 +22,13 @@ opens the firewall port, and returns the frpc.toml snippet to paste on the
 client. The overview cross-checks ledger rows against live frps proxies.
 """
 
+import asyncio
+import base64
+import json
 import os
 import re
-
-import httpx
+import urllib.error
+import urllib.request
 from fastapi import HTTPException
 from sqlalchemy import select
 
@@ -47,32 +50,49 @@ def _configured() -> bool:
     return bool(API_USER and API_PASS)
 
 
+def _request_sync(method: str, url: str, headers: dict, payload: dict | None, timeout: int):
+    data = json.dumps(payload).encode() if payload is not None else None
+    req = urllib.request.Request(url, data=data, method=method)
+    for key, value in headers.items():
+        req.add_header(key, value)
+    if data:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            body = resp.read()
+            return resp.status, json.loads(body) if body else {}
+    except urllib.error.HTTPError as exc:
+        body = exc.read()
+        try:
+            return exc.code, json.loads(body) if body else {}
+        except ValueError:
+            return exc.code, {}
+
+
 async def _frps_get(path: str):
     if not _configured():
         raise HTTPException(503, "frps 管理接口未配置（HB_FRP_USERNAME / HB_FRP_PASSWORD）")
+    auth = base64.b64encode(f"{API_USER}:{API_PASS}".encode()).decode()
     try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            resp = await client.get(f"{API_URL}{path}", auth=(API_USER, API_PASS))
-    except httpx.HTTPError as exc:
+        status, data = await asyncio.to_thread(_request_sync, "GET", f"{API_URL}{path}", {"Authorization": f"Basic {auth}"}, None, 8)
+    except OSError as exc:
         raise HTTPException(502, f"frps 管理接口不可达：{exc.__class__.__name__}") from exc
-    if resp.status_code != 200:
-        raise HTTPException(502, f"frps 管理接口返回 {resp.status_code}")
-    return resp.json()
+    if status != 200:
+        raise HTTPException(502, f"frps 管理接口返回 {status}")
+    return data
 
 
 async def _helper(method: str, path: str, payload: dict | None = None):
     if not HELPER_TOKEN:
         raise HTTPException(503, "frp 宿主机助手未配置（HB_FRP_HELPER_TOKEN），限端口/踢连接不可用")
     try:
-        async with httpx.AsyncClient(timeout=90) as client:
-            resp = await client.request(
-                method, f"{HELPER_URL}{path}", json=payload, headers={"Authorization": f"Bearer {HELPER_TOKEN}"}
-            )
-    except httpx.HTTPError as exc:
+        status, data = await asyncio.to_thread(
+            _request_sync, method, f"{HELPER_URL}{path}", {"Authorization": f"Bearer {HELPER_TOKEN}"}, payload, 90
+        )
+    except OSError as exc:
         raise HTTPException(502, f"frp 宿主机助手不可达：{exc.__class__.__name__}") from exc
-    data = resp.json() if resp.content else {}
-    if resp.status_code != 200:
-        raise HTTPException(resp.status_code if resp.status_code in (401, 422) else 502, data.get("error", "助手执行失败"))
+    if status != 200:
+        raise HTTPException(status if status in (401, 422) else 502, data.get("error", "助手执行失败"))
     return data
 
 
@@ -282,8 +302,10 @@ async def kick(payload) -> dict:
 async def clear_offline() -> dict:
     if not _configured():
         raise HTTPException(503, "frps 管理接口未配置")
-    async with httpx.AsyncClient(timeout=8) as client:
-        resp = await client.delete(f"{API_URL}/api/proxies", params={"status": "offline"}, auth=(API_USER, API_PASS))
-    if resp.status_code != 200:
-        raise HTTPException(502, f"frps 返回 {resp.status_code}")
+    auth = base64.b64encode(f"{API_USER}:{API_PASS}".encode()).decode()
+    status, _ = await asyncio.to_thread(
+        _request_sync, "DELETE", f"{API_URL}/api/proxies?status=offline", {"Authorization": f"Basic {auth}"}, None, 8
+    )
+    if status != 200:
+        raise HTTPException(502, f"frps 返回 {status}")
     return {"cleared": True}
