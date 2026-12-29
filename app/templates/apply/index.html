@@ -2,70 +2,245 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>申请使用</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>申请使用 · PasarGuard</title>
 <style>
-  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f6f8;color:#222}
-  .card{max-width:480px;margin:24px auto;background:#fff;border-radius:12px;padding:24px 20px;box-shadow:0 2px 12px rgba(0,0,0,.06)}
-  h1{font-size:20px;margin:0 0 16px} label{display:block;font-size:14px;margin:14px 0 6px;color:#555}
-  input,textarea{width:100%;padding:11px 12px;border:1px solid #ddd;border-radius:8px;font-size:16px}
-  button{width:100%;margin-top:20px;padding:12px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-size:16px;cursor:pointer}
-  button:disabled{opacity:.5} .row{display:flex;gap:10px;align-items:center} .row input{flex:1}
-  .q{font-size:16px;white-space:nowrap} .msg{margin-top:16px;font-size:14px;line-height:1.7;word-break:break-all}
-  .err{color:#c0392b} code{background:#f0f0f0;padding:2px 6px;border-radius:4px} a{color:#2563eb}
-  hr{border:0;border-top:1px solid #eee;margin:28px 0 4px}
+  :root{
+    --bg:hsl(240 5% 96%); --card:#fff; --fg:hsl(240 5% 10%); --muted:hsl(240 4% 42%);
+    --border:hsl(240 6% 88%); --primary:hsl(216 46% 40%); --primary-hover:hsl(216 46% 33%);
+    --primary-fg:#fff; --field:#fff; --soft:hsl(216 40% 95%); --ok:hsl(142 55% 32%);
+    --ok-bg:hsl(142 45% 94%); --warn:hsl(32 80% 38%); --warn-bg:hsl(38 85% 93%);
+    --err:hsl(4 65% 42%); --err-bg:hsl(4 75% 96%); --shadow:0 12px 40px rgba(20,24,40,.10),0 2px 8px rgba(20,24,40,.06);
+  }
+  @media (prefers-color-scheme:dark){
+    :root{
+      --bg:hsl(240 2% 11%); --card:hsl(240 3% 15%); --fg:hsl(0 0% 96%); --muted:hsl(240 4% 68%);
+      --border:hsl(240 4% 24%); --primary:hsl(216 46% 53%); --primary-hover:hsl(216 46% 60%);
+      --primary-fg:hsl(0 0% 6%); --field:hsl(240 3% 18%); --soft:hsl(216 30% 20%);
+      --ok:hsl(142 50% 62%); --ok-bg:hsl(142 35% 16%); --warn:hsl(38 85% 65%); --warn-bg:hsl(36 45% 17%);
+      --err:hsl(4 80% 70%); --err-bg:hsl(4 40% 17%); --shadow:0 12px 40px rgba(0,0,0,.45);
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--fg);line-height:1.55;padding:32px 16px calc(40px + env(safe-area-inset-bottom))}
+  .wrap{max-width:520px;margin:0 auto}
+  .brand{display:flex;align-items:center;gap:12px;margin:8px 4px 20px}
+  .logo{width:44px;height:44px;border-radius:12px;background:var(--primary);color:var(--primary-fg);
+    display:flex;align-items:center;justify-content:center;flex:none}
+  .logo svg{width:24px;height:24px}
+  .brand h1{font-size:21px;margin:0;letter-spacing:.2px}
+  .brand p{margin:2px 0 0;font-size:13px;color:var(--muted)}
+  .steps{display:flex;gap:8px;margin:0 4px 18px}
+  .step{flex:1;display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+  .step .n{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--border);background:var(--card);
+    display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex:none}
+  .step.on{color:var(--fg);font-weight:600}
+  .step.on .n{background:var(--primary);border-color:var(--primary);color:var(--primary-fg)}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:18px;padding:26px 24px;box-shadow:var(--shadow)}
+  .card + .card{margin-top:18px}
+  .card h2{font-size:17px;margin:0 0 6px}
+  .card .desc{font-size:13.5px;color:var(--muted);margin:0 0 18px}
+  label{display:block;font-size:13.5px;font-weight:600;margin:16px 0 7px}
+  label .opt{color:var(--muted);font-weight:400}
+  label .req{color:var(--err)}
+  input,textarea{width:100%;min-height:48px;padding:12px 14px;border:1.5px solid var(--border);border-radius:12px;
+    font-size:16px;background:var(--field);color:var(--fg);outline:none;transition:border-color .15s,box-shadow .15s;font-family:inherit}
+  textarea{min-height:84px;resize:vertical}
+  input:focus,textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--soft)}
+  input.bad,textarea.bad{border-color:var(--err)}
+  .hint{font-size:12.5px;color:var(--muted);margin-top:6px}
+  .ferr{font-size:12.5px;color:var(--err);margin-top:6px;display:none}
+  .ferr.show{display:block}
+  .captcha{display:flex;gap:10px;align-items:stretch}
+  .captcha .q{display:flex;align-items:center;padding:0 16px;background:var(--soft);border:1.5px solid var(--border);
+    border-radius:12px;font-size:16px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .captcha input{flex:1;min-width:0}
+  .refresh{width:48px;flex:none;border:1.5px solid var(--border);background:var(--field);color:var(--muted);
+    border-radius:12px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+  .refresh svg{width:19px;height:19px}
+  button.primary{width:100%;min-height:50px;margin-top:24px;border:0;border-radius:12px;background:var(--primary);
+    color:var(--primary-fg);font-size:16px;font-weight:600;cursor:pointer;transition:background .15s,opacity .15s;
+    display:flex;align-items:center;justify-content:center;gap:8px;font-family:inherit}
+  button.primary:hover{background:var(--primary-hover)}
+  button.primary:disabled{opacity:.55;cursor:default}
+  button.ghost{min-height:44px;padding:0 18px;border:1.5px solid var(--border);border-radius:12px;background:transparent;
+    color:var(--fg);font-size:14.5px;font-weight:600;cursor:pointer;font-family:inherit}
+  button.ghost:hover{border-color:var(--primary);color:var(--primary)}
+  .spin{width:17px;height:17px;border:2.5px solid currentColor;border-top-color:transparent;border-radius:50%;
+    animation:sp .7s linear infinite;display:none}
+  button.loading .spin{display:block}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.spin{animation-duration:1.6s}*{transition:none!important}}
+  .result{margin-top:20px;border-radius:14px;padding:18px;display:none;font-size:14.5px}
+  .result.show{display:block}
+  .result.ok{background:var(--ok-bg)} .result.warn{background:var(--warn-bg)} .result.err{background:var(--err-bg);color:var(--err)}
+  .result h3{margin:0 0 8px;font-size:15.5px;display:flex;align-items:center;gap:8px}
+  .result.ok h3{color:var(--ok)} .result.warn h3{color:var(--warn)}
+  .result p{margin:6px 0;color:var(--fg)}
+  .result.err p{color:var(--err)}
+  .codebox{display:flex;gap:10px;align-items:center;margin:12px 0 4px}
+  .codebox code{flex:1;min-width:0;background:var(--card);border:1.5px dashed var(--border);border-radius:10px;
+    padding:12px 14px;font-size:17px;font-weight:700;letter-spacing:1.5px;text-align:center;word-break:break-all;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  .linkbox{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:11px 13px;margin:10px 0;
+    font-size:13px;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  .btnrow{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .btnrow .ghost{flex:1}
+  a.btnlink{flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;border-radius:12px;
+    background:var(--primary);color:var(--primary-fg);font-weight:600;font-size:14.5px;text-decoration:none;padding:0 18px}
+  .foot{text-align:center;font-size:12.5px;color:var(--muted);margin-top:24px}
+  @media (max-width:420px){body{padding:20px 12px 36px}.card{padding:22px 18px}.steps .step span{display:none}.steps .step.on span{display:inline}}
 </style>
 </head>
 <body>
-<div class="card">
-  <h1>申请使用</h1>
-  <label>昵称 *</label><input id="name" maxlength="128" placeholder="怎么称呼你">
-  <label>联系方式</label><input id="contact" maxlength="256" placeholder="微信 / Telegram / 邮箱">
-  <label>备注</label><textarea id="note" rows="3" maxlength="1000" placeholder="简单说一下（选填）"></textarea>
-  <label>验证码</label>
-  <div class="row"><span class="q" id="question">加载中…</span><input id="answer" inputmode="numeric" placeholder="答案"></div>
-  <button id="submit">提交申请</button>
-  <div class="msg" id="msg"></div>
-  <hr>
-  <h1 style="margin-top:16px">查询申请状态</h1>
-  <label>查询码</label><input id="query" placeholder="提交后得到的查询码">
-  <button id="check">查询</button>
-  <div class="msg" id="qmsg"></div>
+<div class="wrap">
+  <div class="brand">
+    <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 11.5 2 2 4-4.5"/></svg></div>
+    <div><h1>申请使用</h1><p>提交申请，管理员审核通过后即可使用</p></div>
+  </div>
+
+  <div class="steps" aria-hidden="true">
+    <div class="step on"><span class="n">1</span><span>填写申请</span></div>
+    <div class="step"><span class="n">2</span><span>等待审核</span></div>
+    <div class="step"><span class="n">3</span><span>获取订阅</span></div>
+  </div>
+
+  <section class="card" aria-labelledby="applyTitle">
+    <h2 id="applyTitle">填写申请</h2>
+    <p class="desc">留下你的称呼和联系方式，管理员确认后会开通账号。</p>
+    <form id="applyForm" novalidate>
+      <label for="name">昵称 <span class="req">*</span></label>
+      <input id="name" maxlength="128" placeholder="怎么称呼你" autocomplete="nickname">
+      <div class="ferr" id="nameErr">请填写昵称</div>
+
+      <label for="contact">联系方式 <span class="opt">（选填，方便管理员联系你）</span></label>
+      <input id="contact" maxlength="256" placeholder="微信 / Telegram / 邮箱" autocomplete="email">
+
+      <label for="note">备注 <span class="opt">（选填）</span></label>
+      <textarea id="note" maxlength="1000" placeholder="简单介绍一下自己，比如是谁介绍来的"></textarea>
+
+      <label for="answer">验证码 <span class="req">*</span></label>
+      <div class="captcha">
+        <span class="q" id="question">加载中…</span>
+        <input id="answer" inputmode="numeric" autocomplete="off" placeholder="计算结果">
+        <button type="button" class="refresh" id="refreshCaptcha" aria-label="换一题">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        </button>
+      </div>
+      <div class="ferr" id="answerErr">请填写验证码答案</div>
+
+      <button type="submit" class="primary" id="submit"><span class="spin"></span><span id="submitText">提交申请</span></button>
+    </form>
+    <div class="result" id="msg" role="status" aria-live="polite"></div>
+  </section>
+
+  <section class="card" aria-labelledby="queryTitle">
+    <h2 id="queryTitle">查询审核状态</h2>
+    <p class="desc">已经提交过？输入提交时得到的查询码查看进度，通过后在这里领取订阅链接。</p>
+    <label for="query">查询码</label>
+    <input id="query" placeholder="例如 AB12-CD34-EF56" autocomplete="off" style="text-transform:uppercase">
+    <div class="ferr" id="queryErr">请填写查询码</div>
+    <button class="primary" id="check"><span class="spin"></span><span id="checkText">查询状态</span></button>
+    <div class="result" id="qmsg" role="status" aria-live="polite"></div>
+  </section>
+
+  <p class="foot">查询码是领取订阅的唯一凭证，请妥善保存，不要发给他人</p>
 </div>
 <script>
 let captchaId = "";
+const $ = id => document.getElementById(id);
 async function loadCaptcha(){
-  const r = await fetch("/api/apply/captcha"); const d = await r.json();
-  captchaId = d.captcha_id; document.getElementById("question").textContent = d.question;
+  try{
+    const r = await fetch("/api/apply/captcha"); const d = await r.json();
+    captchaId = d.captcha_id; $("question").textContent = d.question;
+  }catch(e){ $("question").textContent = "加载失败，点右侧刷新"; }
 }
 loadCaptcha();
-const msg = document.getElementById("msg"), qmsg = document.getElementById("qmsg");
-document.getElementById("submit").onclick = async () => {
-  const btn = document.getElementById("submit"); btn.disabled = true; msg.textContent = "";
+$("refreshCaptcha").onclick = () => { $("answer").value = ""; loadCaptcha(); $("answer").focus(); };
+
+function showResult(el, kind, html){ el.className = "result show " + kind; el.innerHTML = html; }
+function copyBtn(text, label){
+  const b = document.createElement("button"); b.className = "ghost"; b.textContent = label;
+  b.onclick = async () => {
+    try{ await navigator.clipboard.writeText(text); b.textContent = "已复制"; }
+    catch(e){ b.textContent = "复制失败，请长按手动复制"; }
+    setTimeout(() => b.textContent = label, 1800);
+  };
+  return b;
+}
+function fieldError(input, errEl, bad){
+  input.classList.toggle("bad", bad); errEl.classList.toggle("show", bad); return !bad;
+}
+["name","answer","query"].forEach(id => $(id).addEventListener("input", () => {
+  $(id).classList.remove("bad"); const e = $(id + "Err"); if(e) e.classList.remove("show");
+}));
+
+$("applyForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const okName = fieldError($("name"), $("nameErr"), !$("name").value.trim());
+  const okAns = fieldError($("answer"), $("answerErr"), !$("answer").value.trim());
+  if(!okName || !okAns){ (okName ? $("answer") : $("name")).focus(); return; }
+  const btn = $("submit"); btn.disabled = true; btn.classList.add("loading"); $("submitText").textContent = "提交中…";
+  $("msg").className = "result";
   try{
     const r = await fetch("/api/apply",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
-      name:document.getElementById("name").value.trim(),
-      contact:document.getElementById("contact").value.trim(),
-      note:document.getElementById("note").value.trim(),
-      captcha_id:captchaId, captcha_answer:document.getElementById("answer").value.trim()})});
+      name:$("name").value.trim(), contact:$("contact").value.trim(), note:$("note").value.trim(),
+      captcha_id:captchaId, captcha_answer:$("answer").value.trim()})});
     const d = await r.json();
-    if(!r.ok) throw new Error(d.detail || "提交失败");
-    msg.innerHTML = "提交成功！你的查询码：<code>"+d.query_code+"</code><br>请保存好，审核通过后用它在下方查询即可拿到订阅链接。";
-    document.getElementById("query").value = d.query_code;
-  }catch(e){ msg.innerHTML = '<span class="err">'+e.message+"</span>"; }
-  btn.disabled = false; loadCaptcha();
-};
-document.getElementById("check").onclick = async () => {
-  const code = document.getElementById("query").value.trim(); qmsg.textContent = "";
-  if(!code) return;
+    if(!r.ok) throw new Error(d.detail || "提交失败，请稍后再试");
+    showResult($("msg"), "ok",
+      "<h3>✓ 申请已提交</h3><p>你的查询码是：</p>" +
+      '<div class="codebox"><code id="theCode"></code></div>' +
+      "<p>请截图或复制保存。管理员审核通过后，在下方输入查询码即可领取订阅链接。</p>" +
+      '<div class="btnrow" id="codeBtns"></div>');
+    $("theCode").textContent = d.query_code;
+    $("codeBtns").appendChild(copyBtn(d.query_code, "复制查询码"));
+    $("query").value = d.query_code;
+    document.querySelectorAll(".step")[1].classList.add("on");
+    $("msg").scrollIntoView({behavior:"smooth", block:"center"});
+  }catch(e){
+    showResult($("msg"), "err", "<h3>提交失败</h3><p></p>");
+    $("msg").querySelector("p").textContent = e.message;
+  }
+  btn.disabled = false; btn.classList.remove("loading"); $("submitText").textContent = "提交申请";
+  $("answer").value = ""; loadCaptcha();
+});
+
+$("check").onclick = async () => {
+  const code = $("query").value.trim();
+  if(!fieldError($("query"), $("queryErr"), !code)){ $("query").focus(); return; }
+  const btn = $("check"); btn.disabled = true; btn.classList.add("loading"); $("checkText").textContent = "查询中…";
+  $("qmsg").className = "result";
   try{
-    const r = await fetch("/api/apply/"+encodeURIComponent(code)); const d = await r.json();
-    if(!r.ok) throw new Error(d.detail || "查询失败");
-    if(d.status === "pending") qmsg.textContent = "审核中，请稍后再来查询。";
-    else if(d.status === "rejected") qmsg.textContent = "申请未通过。";
-    else qmsg.innerHTML = "已通过！<br>订阅链接：<code>"+d.subscription_url+"</code><br>设备管理：<a href=\""+d.portal_url+"\">"+d.portal_url+"</a>";
-  }catch(e){ qmsg.innerHTML = '<span class="err">'+e.message+"</span>"; }
+    const r = await fetch("/api/apply/" + encodeURIComponent(code)); const d = await r.json();
+    if(!r.ok) throw new Error(d.detail || "查询失败，请检查查询码");
+    if(d.status === "pending"){
+      showResult($("qmsg"), "warn", "<h3>审核中</h3><p>管理员还没处理，请稍后再来查询。审核通过后这里会显示订阅链接。</p>");
+    }else if(d.status === "rejected"){
+      showResult($("qmsg"), "err", "<h3>申请未通过</h3><p>如有疑问，请直接联系管理员。</p>");
+    }else{
+      document.querySelectorAll(".step")[2].classList.add("on");
+      showResult($("qmsg"), "ok",
+        "<h3>✓ 已通过，欢迎使用</h3><p>把下面的订阅链接导入你的客户端即可：</p>" +
+        '<div class="linkbox" id="subUrl"></div>' +
+        '<div class="btnrow" id="subBtns"></div>' +
+        '<p style="margin-top:14px">多台设备、查看用量和到期时间，在设备管理页操作：</p>' +
+        '<div class="btnrow"><a class="btnlink" id="portalLink">打开设备管理</a></div>');
+      $("subUrl").textContent = d.subscription_url || "";
+      $("subBtns").appendChild(copyBtn(d.subscription_url || "", "复制订阅链接"));
+      $("portalLink").href = d.portal_url || "#";
+    }
+    $("qmsg").scrollIntoView({behavior:"smooth", block:"center"});
+  }catch(e){
+    showResult($("qmsg"), "err", "<h3>查询失败</h3><p></p>");
+    $("qmsg").querySelector("p").textContent = e.message;
+  }
+  btn.disabled = false; btn.classList.remove("loading"); $("checkText").textContent = "查询状态";
 };
+$("query").addEventListener("keydown", e => { if(e.key === "Enter") $("check").click(); });
 </script>
 </body>
 </html>
