@@ -126,6 +126,12 @@ rule-providers:
     url: "https://cdn.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/direct.txt"
     path: ./ruleset/direct.yaml
     interval: 86400
+  china-domain:
+    type: http
+    behavior: classical
+    url: "https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash/ChinaDomain.list"
+    path: ./ruleset/china-domain.yaml
+    interval: 86400
   gfw:
     type: http
     behavior: domain
@@ -213,6 +219,80 @@ rules:
   - DOMAIN-SUFFIX,servicewechat.com,🇨🇳国内网站
   - DOMAIN-SUFFIX,gtimg.cn,🇨🇳国内网站
   - DOMAIN-SUFFIX,gtimg.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,alicdn.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,taobao.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,tmall.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,alipay.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,aliyuncs.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,1688.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,cainiao.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,youku.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,ele.me,🇨🇳国内网站
+  - DOMAIN-SUFFIX,amap.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,autonavi.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,baidu.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,bdstatic.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,bcebos.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,baidubce.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,douyin.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,toutiao.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,snssdk.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,pstatp.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,byteimg.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,ixigua.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,bilibili.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,hdslb.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,biliapi.net,🇨🇳国内网站
+  - DOMAIN-SUFFIX,bilivideo.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,163.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,126.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,126.net,🇨🇳国内网站
+  - DOMAIN-SUFFIX,netease.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,jd.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,jdcloud.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,360buyimg.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,pinduoduo.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,yangkeduo.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,meituan.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,dianping.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,sankuai.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,didiglobal.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,xiaojukeji.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,didistatic.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,mi.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,miui.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,xiaomi.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,huawei.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,hicloud.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,dbankcdn.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,vmall.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,kuaishou.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,gifshow.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,zhihu.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,zhimg.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,weibo.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,weibo.cn,🇨🇳国内网站
+  - DOMAIN-SUFFIX,sinaimg.cn,🇨🇳国内网站
+  - DOMAIN-SUFFIX,sina.com.cn,🇨🇳国内网站
+  - DOMAIN-SUFFIX,xiaohongshu.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,xhscdn.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,12306.cn,🇨🇳国内网站
+  - DOMAIN-SUFFIX,gov.cn,🇨🇳国内网站
+  - DOMAIN-SUFFIX,edu.cn,🇨🇳国内网站
+  - DOMAIN-SUFFIX,apple.com.cn,🇨🇳国内网站
+  - DOMAIN-SUFFIX,icloud.com.cn,🇨🇳国内网站
+  - DOMAIN-SUFFIX,icbc.com.cn,🇨🇳国内网站
+  - DOMAIN-SUFFIX,ccb.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,abchina.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,bankofchina.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,bankcomm.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,cmbchina.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,psbc.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,unionpay.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,ctrip.com,🇨🇳国内网站
+  - DOMAIN-SUFFIX,qunar.com,🇨🇳国内网站
+  - GEOSITE,CN,🇨🇳国内网站
+  - RULE-SET,china-domain,🇨🇳国内网站
   - RULE-SET,direct,🇨🇳国内网站
   - RULE-SET,cncidr,🇨🇳国内网站,no-resolve
   - GEOIP,CN,🇨🇳国内网站,no-resolve

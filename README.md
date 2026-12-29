@@ -29,8 +29,12 @@
   🎮Steam 登录/下载默认直连、🎮Steam 商店/社区、Cloudflare、OneDrive、
   🎓学术网站默认直连、🇨🇳国内网站默认直连、🛑拦截广告、GFWList 走节点、兜底默认直连），
   国内流量不进隧道，省流量。Telegram 域名/DC IP 显式走节点（App 直连 IP 不走域名，
-  GFWList 匹配不到）；微信/腾讯图片 CDN（qpic.cn、qlogo.cn、tc.qq.com、wx.qq.com 等）
-  显式走国内直连（direct 规则集不含这些域名，兜底切节点时图片会绕代理）。规则集来自
+  GFWList 匹配不到）。国内直连多层互补：大厂服务/CDN 域名后缀显式直连（腾讯/微信
+  qpic.cn、qlogo.cn、tc.qq.com、wx.qq.com，阿里、百度、字节、B站、网易、京东、拼多多、
+  美团、滴滴、小米、华为、快手、知乎、微博、小红书、高德、12306/gov.cn/edu.cn、
+  Apple 中国、银行/银联、携程/去哪儿等，direct 规则集漏的靠这层兜底）、
+  GEOSITE,CN（MetaCubeX meta-rules-dat）、ACL4SSR ChinaDomain 规则集，
+  再加 Loyalsoldier direct/cncidr 与 GEOIP,CN，全部排在 GFWList 之前。规则集来自
   [Loyalsoldier/clash-rules](https://github.com/Loyalsoldier/clash-rules)
   （gfw/direct/reject/proxy/private/cncidr/lancidr，经 jsDelivr CDN 每日自动更新），
   GeoIP/GeoSite 数据来自 MetaCubeX/meta-rules-dat。
