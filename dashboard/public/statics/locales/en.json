@@ -266,6 +266,19 @@
       "stopNodesOnShutdown": {
         "title": "Stop node cores on shutdown",
         "description": "Stop the cores of all nodes when the panel shuts down. Only with a single worker"
+      },
+      "geocn": {
+        "title": "GeoCN location database",
+        "description": "Offline IP geolocation database (locations in application review and portal devices), data from ljxi/GeoCN",
+        "autoUpdate": { "title": "Auto update", "description": "Periodically check GitHub for a new release and apply it without a restart" },
+        "checkIntervalDays": { "title": "Check interval (days)", "description": "How often to check for a new release" },
+        "currentVersion": "Current version",
+        "lastCheck": "Last check",
+        "lastUpdate": "Last update",
+        "checkNow": "Check for updates now",
+        "updated": "GeoCN updated to {{version}}",
+        "upToDate": "Already up to date ({{version}})",
+        "checkFailed": "GeoCN update check failed"
       }
     },
     "notifications": {
@@ -1091,6 +1104,7 @@
     "enableGroupTitle": "Enable all devices",
     "expire": "Expires",
     "expireDate": "Expiry date",
+    "expireSoon": "{{days}}d left",
     "invalidDeviceLimit": "Device limit must be a non-negative integer (0 = unlimited)",
     "invalidExpireDate": "Invalid expiry date",
     "lastSubIp": "Last real IP",

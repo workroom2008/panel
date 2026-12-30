@@ -17,6 +17,7 @@ import { type FieldPath, useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { z } from 'zod'
+import { useCheckGeoCNUpdate, useGeoCNStatus } from '@/service/portal'
 import { useSettingsContext } from './_dashboard.settings'
 
 // general settings validation schema
@@ -36,6 +37,10 @@ const generalSettingsSchema = z.object({
     max_backoff: z.number().int().min(0),
   }),
   stop_nodes_on_shutdown: z.boolean(),
+  geocn: z.object({
+    auto_update: z.boolean(),
+    check_interval_days: z.number().int().min(1).max(365),
+  }),
 })
 
 type GeneralSettingsFormInput = z.input<typeof generalSettingsSchema>
@@ -56,6 +61,10 @@ const DEFAULT_GENERAL_FORM_VALUES: GeneralSettingsFormInput = {
     max_backoff: 60,
   },
   stop_nodes_on_shutdown: true,
+  geocn: {
+    auto_update: true,
+    check_interval_days: 7,
+  },
 }
 
 function toGeneralFormValues(settings?: GeneralSettingsResponse): GeneralSettingsFormInput {
@@ -66,11 +75,12 @@ function toGeneralFormValues(settings?: GeneralSettingsResponse): GeneralSetting
     usage: { ...DEFAULT_GENERAL_FORM_VALUES.usage, ...settings.usage },
     node_health: { ...DEFAULT_GENERAL_FORM_VALUES.node_health, ...settings.node_health },
     stop_nodes_on_shutdown: settings.stop_nodes_on_shutdown ?? DEFAULT_GENERAL_FORM_VALUES.stop_nodes_on_shutdown,
+    geocn: { ...DEFAULT_GENERAL_FORM_VALUES.geocn, ...((settings as { geocn?: Partial<GeneralSettingsFormInput['geocn']> }).geocn ?? {}) },
   }
 }
 
-type SwitchFieldName = 'usage.record_node_usage' | 'usage.record_node_stats' | 'usage.reset_usage_clean_chart_data' | 'usage.record_outbound_usage' | 'stop_nodes_on_shutdown'
-type NumberFieldName = Extract<FieldPath<GeneralSettingsFormInput>, `node_health.${string}`>
+type SwitchFieldName = 'geocn.auto_update' | 'usage.record_node_usage' | 'usage.record_node_stats' | 'usage.reset_usage_clean_chart_data' | 'usage.record_outbound_usage' | 'stop_nodes_on_shutdown'
+type NumberFieldName = Extract<FieldPath<GeneralSettingsFormInput>, `node_health.${string}`> | 'geocn.check_interval_days'
 
 export default function General() {
   const { t } = useTranslation()
@@ -78,6 +88,23 @@ export default function General() {
   const { data: generalSettings, isLoading: isGeneralLoading, error: generalError } = useGetGeneralSettings()
   const [isReconnectAllDialogOpen, setIsReconnectAllDialogOpen] = useState(false)
   const reconnectAllNodeMutation = useReconnectAllNode()
+  const { data: geocnStatus } = useGeoCNStatus()
+  const checkGeoCNMutation = useCheckGeoCNUpdate()
+
+  const handleCheckGeoCN = async () => {
+    try {
+      const result = await checkGeoCNMutation.mutateAsync()
+      if (result.result === 'updated') {
+        toast.success(t('settings.general.geocn.updated', { version: result.version }))
+      } else if (result.result === 'failed') {
+        toast.error(t('settings.general.geocn.checkFailed'), { description: result.error })
+      } else {
+        toast.success(t('settings.general.geocn.upToDate', { version: result.version }))
+      }
+    } catch (error) {
+      toast.error(t('settings.general.geocn.checkFailed'))
+    }
+  }
 
   const generalFormValues = useMemo<GeneralSettingsFormInput>(() => toGeneralFormValues(generalSettings), [generalSettings])
 
@@ -96,6 +123,7 @@ export default function General() {
           usage: data.usage,
           node_health: data.node_health,
           stop_nodes_on_shutdown: data.stop_nodes_on_shutdown,
+          geocn: data.geocn,
         },
       }
 
@@ -329,6 +357,30 @@ export default function General() {
               {renderNumberField('node_health.max_backoff', 'settings.general.nodeHealth.maxBackoff', 0)}
             </div>
             {renderSwitchField('stop_nodes_on_shutdown', 'settings.general.stopNodesOnShutdown')}
+          </div>
+
+          {/* GeoCN offline IP location database */}
+          <div className="mb-4 space-y-3 sm:mb-6">
+            <div className="space-y-1">
+              <h3 className="text-base font-semibold sm:text-lg">{t('settings.general.geocn.title')}</h3>
+              <p className="text-muted-foreground text-xs sm:text-sm">{t('settings.general.geocn.description')}</p>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2">
+              {renderSwitchField('geocn.auto_update', 'settings.general.geocn.autoUpdate')}
+              {renderNumberField('geocn.check_interval_days', 'settings.general.geocn.checkIntervalDays', 1)}
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs sm:text-sm">
+              <span className="text-muted-foreground">
+                {t('settings.general.geocn.currentVersion')}: <span className="text-foreground font-medium">{geocnStatus?.version ?? '–'}</span>
+                {geocnStatus?.last_check ? ` · ${t('settings.general.geocn.lastCheck')}: ${new Date(geocnStatus.last_check).toLocaleString()}` : ''}
+                {geocnStatus?.last_update ? ` · ${t('settings.general.geocn.lastUpdate')}: ${new Date(geocnStatus.last_update).toLocaleString()}` : ''}
+                {geocnStatus?.last_result ? ` · ${geocnStatus.last_result}` : ''}
+              </span>
+              <Button type="button" size="sm" variant="outline" onClick={handleCheckGeoCN} disabled={checkGeoCNMutation.isPending}>
+                {checkGeoCNMutation.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCcw className="h-3 w-3" />}
+                {t('settings.general.geocn.checkNow')}
+              </Button>
+            </div>
           </div>
 
           <Separator className="my-3" />

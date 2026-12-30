@@ -30,6 +30,7 @@ class Notification(BaseModel):
 
         reached_usage_percent = "reached_usage_percent"
         reached_days_left = "reached_days_left"
+        portal_reminder = "portal_reminder"
 
     enqueued_at: float = Field(default_factory=get_current_timestamp)
     send_at: float = Field(default_factory=get_current_timestamp)
@@ -108,6 +109,16 @@ class UserSubscriptionRevoked(UserNotification):
     action: Notification.Type = Notification.Type.subscription_revoked
     by: AdminDetails
     user: UserNotificationResponse
+
+
+class PortalReminder(Notification):
+    """HB custom: portal user traffic/expiry reminder for the admin."""
+
+    action: Notification.Type = Notification.Type.portal_reminder
+    portal_user_id: int
+    name: str
+    kind: str  # usage_80 | usage_100 | expire_3d | expired
+    message: str
 
 
 async def status_change(user: UserNotificationResponse):

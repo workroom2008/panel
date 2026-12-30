@@ -316,6 +316,39 @@ async def remove_core(core_id: int, by: str):
         await _gather_notifications("remove_core", ds.remove_core(core_id, by), tg.remove_core(core_id, by))
 
 
+async def portal_reminder(portal_user_id: int, name: str, kind: str, message: str) -> bool:
+    """HB custom: portal traffic/expiry reminder to the admin.
+
+    Uses whichever existing channel is configured (Telegram / Discord /
+    generic webhook). Returns False when no channel is configured so the
+    caller can log instead of marking the reminder as sent.
+    """
+    from app.notification.client import send_discord_webhook, send_telegram_message
+    from app.notification.helpers import get_discord_webhook, get_telegram_channel
+    from app.settings import notification_settings, webhook_settings
+    from app.utils.helpers import escape_tg_html
+
+    sent = False
+    settings = await notification_settings()
+    if settings.notify_telegram:
+        chat_id, topic_id = get_telegram_channel(settings, "user")
+        if chat_id:
+            text = "⏰ #Portal_Reminder\n➖➖➖➖➖➖➖➖➖\n" + escape_tg_html((message,))[0]
+            await send_telegram_message(text, chat_id, topic_id)
+            sent = True
+    if settings.notify_discord:
+        webhook = get_discord_webhook(settings, "user")
+        if webhook:
+            await send_discord_webhook({"content": f"⏰ Portal reminder: {message}"}, webhook)
+            sent = True
+    if (await webhook_settings()).enable:
+        await wh.notify(
+            wh.PortalReminder(portal_user_id=portal_user_id, name=name, kind=kind, message=message)
+        )
+        sent = True
+    return sent
+
+
 for _task_name in (
     "create_api_key",
     "modify_api_key",

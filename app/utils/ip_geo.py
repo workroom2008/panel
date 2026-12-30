@@ -10,8 +10,12 @@ Everything here is best-effort: a missing mmdb, a missing maxminddb package,
 a non-mainland IP or any lookup error returns None instead of raising, so
 the admin lists keep working without location data.
 
-Path override: HB_GEOCN_MMDB (default /code/data/GeoCN.mmdb, matching the
-Dockerfile; falls back to <repo>/data/GeoCN.mmdb for local runs).
+Path override: HB_GEOCN_MMDB. Otherwise the auto-updated copy in the
+persistent data volume (<HB_PERSIST_DIR>/geocn/GeoCN.mmdb, default
+/var/lib/pasarguard/geocn/GeoCN.mmdb, see app/utils/geocn_update.py) wins
+over the image-bundled /code/data/GeoCN.mmdb; falls back to
+<repo>/data/GeoCN.mmdb for local runs. reload() hot-swaps the reader after
+an update without a restart.
 """
 
 import ipaddress
@@ -25,6 +29,16 @@ logger = logging.getLogger("IpGeo")
 
 _AREA_CODES_FILE = Path(__file__).with_name("area_codes.txt")
 _DEFAULT_MMDB = "/code/data/GeoCN.mmdb"
+# Version baked into the image by the Dockerfile (GEOCN_VERSION build arg).
+BUNDLED_VERSION = "v26.4.19"
+
+
+def persist_dir() -> Path:
+    return Path(os.environ.get("HB_PERSIST_DIR", "").strip() or "/var/lib/pasarguard")
+
+
+def persistent_mmdb_path() -> Path:
+    return persist_dir() / "geocn" / "GeoCN.mmdb"
 
 _lock = threading.Lock()
 _reader = None
@@ -36,10 +50,35 @@ def _mmdb_path() -> str:
     env = os.environ.get("HB_GEOCN_MMDB", "").strip()
     if env:
         return env
+    persistent = persistent_mmdb_path()
+    if persistent.exists():
+        return str(persistent)
     if os.path.exists(_DEFAULT_MMDB):
         return _DEFAULT_MMDB
     local = Path(__file__).resolve().parents[2] / "data" / "GeoCN.mmdb"
     return str(local)
+
+
+def current_path() -> str:
+    return _mmdb_path()
+
+
+def reload() -> bool:
+    """Drop the cached reader/results so the next lookup reopens the mmdb.
+
+    Called after an auto-update replaced the persistent file. Returns True
+    if a reader could be opened right away.
+    """
+    global _reader, _reader_tried
+    with _lock:
+        old, _reader, _reader_tried = _reader, None, False
+    _lookup_detail_cached.cache_clear()
+    if old is not None:
+        try:
+            old.close()
+        except Exception:
+            pass
+    return _get_reader() is not None
 
 
 def _get_reader():

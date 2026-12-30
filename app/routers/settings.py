@@ -24,6 +24,24 @@ async def get_general_settings(
     return await settings_operator.get_general_settings(db)
 
 
+@router.get("/geocn")
+async def get_geocn_status(_=Depends(require_permission("settings", "read"))):
+    """HB custom: GeoCN offline IP database version / update status."""
+    from app.settings import general_settings
+    from app.utils import geocn_update
+
+    conf = (await general_settings()).geocn
+    return {**geocn_update.status(), "auto_update": conf.auto_update, "check_interval_days": conf.check_interval_days}
+
+
+@router.post("/geocn/check")
+async def check_geocn_update(_=Depends(require_permission("settings", "update"))):
+    """HB custom: check GitHub for a newer GeoCN release and apply it now."""
+    from app.utils import geocn_update
+
+    return await geocn_update.check_and_update_async()
+
+
 @router.put("", response_model=SettingsSchema)
 async def modify_settings(
     modify: SettingsSchema, db: AsyncSession = Depends(get_db), _=Depends(require_permission("settings", "update"))

@@ -95,6 +95,10 @@ export interface PortalUser {
   data_limit?: number | null
   /** Aggregate used_traffic across all devices, in bytes. */
   used_traffic?: number | null
+  /** used_traffic as % of data_limit; null when unlimited. */
+  usage_percent?: number | null
+  /** Days until expiry (negative = expired); null = never expires. */
+  expire_days_left?: number | null
   status: string
   created_at?: string | number | null
   devices: PortalDevice[]
@@ -216,6 +220,41 @@ export function useDeletePortalUser() {
     mutationFn: (id: number) => fetcher(`/api/portal-users/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: portalUsersQueryKey })
+    },
+  })
+}
+
+export interface GeoCNStatus {
+  version: string
+  bundled_version: string
+  path: string
+  last_check?: string | null
+  last_update?: string | null
+  last_result?: string | null
+  latest_seen?: string | null
+  auto_update: boolean
+  check_interval_days: number
+  result?: string
+  latest?: string
+  error?: string
+}
+
+export const geocnStatusQueryKey = ['geocn-status'] as const
+
+export function useGeoCNStatus() {
+  return useQuery({
+    queryKey: geocnStatusQueryKey,
+    queryFn: () => fetcher<GeoCNStatus>('/api/settings/geocn'),
+    retry: false,
+  })
+}
+
+export function useCheckGeoCNUpdate() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => fetcher<GeoCNStatus>('/api/settings/geocn/check', { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: geocnStatusQueryKey })
     },
   })
 }

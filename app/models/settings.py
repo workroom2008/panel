@@ -397,12 +397,20 @@ class NodeHealthSettings(BaseModel):
     max_backoff: int = Field(default=60, ge=0)
 
 
+class GeoCNSettings(BaseModel):
+    """HB custom: auto-update of the offline GeoCN IP location database."""
+
+    auto_update: bool = Field(default=True)
+    check_interval_days: int = Field(default=7, ge=1, le=365)
+
+
 class General(BaseModel):
     default_method: ShadowsocksMethods = Field(default=ShadowsocksMethods.CHACHA20_POLY1305)
     on_hold_timeout_action: OnHoldTimeoutAction = Field(default=OnHoldTimeoutAction.activate)
     custom_variables: list[CustomVariable] | None = Field(default=None)
     usage: UsageSettings = Field(default_factory=UsageSettings)
     node_health: NodeHealthSettings = Field(default_factory=NodeHealthSettings)
+    geocn: GeoCNSettings = Field(default_factory=GeoCNSettings)
     stop_nodes_on_shutdown: bool = Field(default=True)
 
     @field_validator("custom_variables")

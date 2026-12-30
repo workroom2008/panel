@@ -610,6 +610,21 @@ class ApplyOperation(BaseOperation):
         return portal
 
     @staticmethod
+    def _portal_alert_fields(portal: PortalUser, used_traffic: int) -> dict:
+        """Usage/expiry alert fields shared by portal + admin views (hb17).
+
+        usage_percent is None for unlimited users; expire_days_left is None
+        for never-expire, negative once expired.
+        """
+        cap = int(portal.data_limit or 0)
+        usage_percent = round(used_traffic * 100 / cap, 1) if cap > 0 else None
+        expire_days_left = None
+        if portal.expire is not None:
+            expire = portal.expire if portal.expire.tzinfo else portal.expire.replace(tzinfo=UTC)
+            expire_days_left = (expire - dt.now(UTC)).days
+        return {"usage_percent": usage_percent, "expire_days_left": expire_days_left}
+
+    @staticmethod
     def _portal_used_traffic(slots: list[DeviceSlot]) -> int:
         """Aggregate used_traffic across every device of one portal user.
 
@@ -707,6 +722,7 @@ class ApplyOperation(BaseOperation):
             "expire": _iso(portal.expire),
             "data_limit": int(portal.data_limit or 0),
             "used_traffic": self._portal_used_traffic(slots),
+            **self._portal_alert_fields(portal, self._portal_used_traffic(slots)),
             "status": portal.status.value,
             "devices": [await self._device_dict(db, s, origin, admin_view=False) for s in slots],
         }
@@ -911,6 +927,7 @@ class ApplyOperation(BaseOperation):
                     "expire": _iso(portal.expire),
                     "data_limit": int(portal.data_limit or 0),
                     "used_traffic": self._portal_used_traffic(slots),
+                    **self._portal_alert_fields(portal, self._portal_used_traffic(slots)),
                     "status": portal.status.value,
                     "created_at": _iso(portal.created_at),
                     "devices": [await self._device_dict(db, s, origin, admin_view=True) for s in slots],
@@ -967,6 +984,7 @@ class ApplyOperation(BaseOperation):
             "expire": _iso(portal.expire),
             "data_limit": int(portal.data_limit or 0),
             "used_traffic": self._portal_used_traffic(slots),
+            **self._portal_alert_fields(portal, self._portal_used_traffic(slots)),
             "status": portal.status.value,
             "created_at": _iso(portal.created_at),
             "devices": [await self._device_dict(db, s, origin, admin_view=True) for s in slots],

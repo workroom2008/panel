@@ -216,6 +216,10 @@ export default function PortalUsersPage() {
               const expanded = expandedIds.has(user.id)
               const expireMs = portalDateToMs(user.expire)
               const isExpired = expireMs !== null && expireMs < Date.now()
+              const expireSoon = !isExpired && user.expire_days_left != null && user.expire_days_left <= 3
+              const usagePercent = user.usage_percent ?? (user.data_limit ? ((user.used_traffic ?? 0) * 100) / user.data_limit : null)
+              const usageOver = usagePercent !== null && usagePercent >= 100
+              const usageWarn = usagePercent !== null && usagePercent >= 80 && !usageOver
               const overLimit = user.device_limit > 0 && user.devices.length > user.device_limit
               return (
                 <Card key={user.id} className="overflow-hidden">
@@ -240,12 +244,16 @@ export default function PortalUsersPage() {
                       </span>
                       <span className="whitespace-nowrap">
                         <span className="text-muted-foreground">{t('portalUsers.expire')}: </span>
-                        <span className={cn(isExpired && 'text-destructive font-medium')}>{expireMs ? formatPortalDateTime(user.expire) : t('unlimited')}</span>
+                        <span className={cn(isExpired && 'text-destructive font-medium', expireSoon && 'font-medium text-amber-600 dark:text-amber-400')}>
+                          {expireMs ? formatPortalDateTime(user.expire) : t('unlimited')}
+                          {expireSoon ? ` (${t('portalUsers.expireSoon', { days: user.expire_days_left })})` : ''}
+                        </span>
                       </span>
                       <span className="whitespace-nowrap">
                         <span className="text-muted-foreground">{t('portalUsers.dataUsage')}: </span>
-                        <span className={cn(user.data_limit && (user.used_traffic ?? 0) >= user.data_limit && 'text-destructive font-medium')}>
+                        <span className={cn(usageOver && 'text-destructive font-medium', usageWarn && 'font-medium text-amber-600 dark:text-amber-400')}>
                           {formatBytes(user.used_traffic ?? 0)} / {user.data_limit ? formatBytes(user.data_limit) : t('unlimited')}
+                          {usagePercent !== null && usagePercent >= 80 ? ` (${Math.floor(usagePercent)}%)` : ''}
                         </span>
                       </span>
                     </div>

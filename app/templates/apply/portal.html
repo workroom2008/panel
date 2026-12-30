@@ -11,6 +11,7 @@
     --border:hsl(240 6% 88%); --primary:hsl(216 46% 40%); --primary-hover:hsl(216 46% 33%);
     --primary-fg:#fff; --field:#fff; --soft:hsl(216 40% 95%); --ok:hsl(142 55% 32%);
     --ok-bg:hsl(142 45% 94%); --err:hsl(4 65% 42%); --err-bg:hsl(4 75% 96%);
+    --warn:hsl(32 85% 32%); --warn-bg:hsl(42 90% 92%);
     --shadow:0 12px 40px rgba(20,24,40,.10),0 2px 8px rgba(20,24,40,.06);
   }
   @media (prefers-color-scheme:dark){
@@ -75,6 +76,10 @@
   .addrow input:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--soft)}
   .empty{text-align:center;color:var(--muted);font-size:14px;padding:28px 12px;border:1.5px dashed var(--border);border-radius:16px;margin-top:4px}
   .msg{margin-top:16px;font-size:14px;border-radius:12px;padding:13px 16px;display:none}
+  .alert{border-radius:14px;padding:13px 16px;margin-bottom:14px;font-size:14.5px;font-weight:600;display:none}
+  .alert.show{display:block}
+  .alert.warn{background:var(--warn-bg);color:var(--warn)}
+  .alert.err{background:var(--err-bg);color:var(--err)}
   .msg.show{display:block}
   .msg.err{background:var(--err-bg);color:var(--err)}
   .msg.ok{background:var(--ok-bg);color:var(--ok)}
@@ -92,6 +97,8 @@
     <div class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 11.5 2 2 4-4.5"/></svg></div>
     <div><h1 id="title">我的设备</h1><p id="subtitle">每台设备一个独立订阅链接，互不影响</p></div>
   </div>
+
+  <div class="alert" id="alert" role="alert"></div>
 
   <div class="stats" id="stats" hidden>
     <div class="stat"><div class="v" id="stDevices">–</div><div class="k">设备（已用 / 上限）</div><div class="bar"><i id="stBar" style="width:0%"></i></div></div>
@@ -146,6 +153,17 @@ async function load(){
   $("stBar").style.width = (d.device_limit ? Math.min(100, d.devices.length / d.device_limit * 100) : 0) + "%";
   $("stTraffic").textContent = fmtBytes(d.devices.reduce((s, x) => s + (x.used_traffic || 0), 0));
   $("stExpire").textContent = d.expire ? fmtDate(d.expire) : "永不过期";
+
+  // Traffic / expiry reminder banner (notify only, nothing is blocked here).
+  const alerts = [];
+  let alertLevel = "warn";
+  if(d.usage_percent != null && d.usage_percent >= 100){ alerts.push("流量已用完，请联系管理员加量"); alertLevel = "err"; }
+  else if(d.usage_percent != null && d.usage_percent >= 80){ alerts.push("流量已用 " + Math.floor(d.usage_percent) + "%（" + fmtBytes(d.used_traffic) + " / " + fmtBytes(d.data_limit) + "），请留意"); }
+  if(d.expire_days_left != null && d.expire_days_left < 0){ alerts.push("账号已到期，请联系管理员续期"); alertLevel = "err"; }
+  else if(d.expire_days_left != null && d.expire_days_left <= 3){ alerts.push("账号还剩 " + d.expire_days_left + " 天到期，请联系管理员续期"); }
+  const alertBox = $("alert");
+  alertBox.className = alerts.length ? "alert show " + alertLevel : "alert";
+  alertBox.textContent = alerts.join("；");
 
   const box = $("devices"); box.innerHTML = "";
   if(!d.devices.length){
