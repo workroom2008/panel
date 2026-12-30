@@ -4326,5 +4326,9 @@
   "frp": {
     "title": "Tunnels",
     "description": "frps clients, mapping ledger, port allowlist and connections"
+  },
+  "externalNodes": {
+    "title": "External Nodes",
+    "description": "Third-party nodes merged into every subscription: enable, sort and config management"
   }
 }

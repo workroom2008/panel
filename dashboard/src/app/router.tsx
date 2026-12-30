@@ -46,6 +46,7 @@ const Users = lazyWithChunkRecovery(() => import('../pages/_dashboard.users'))
 const Applications = lazyWithChunkRecovery(() => import('../pages/_dashboard.applications'))
 const PortalUsers = lazyWithChunkRecovery(() => import('../pages/_dashboard.portal-users'))
 const Frp = lazyWithChunkRecovery(() => import('../pages/_dashboard.frp'))
+const ExternalNodes = lazyWithChunkRecovery(() => import('../pages/_dashboard.external-nodes'))
 const Login = lazyWithChunkRecovery(() => import('../pages/login'))
 
 // Component to handle default settings routing based on user permissions
@@ -144,6 +145,14 @@ export const router = createHashRouter([
         element: (
           <Suspense fallback={<LoadingSpinner />}>
             <Frp />
+          </Suspense>
+        ),
+      },
+      {
+        path: '/external-nodes',
+        element: (
+          <Suspense fallback={<LoadingSpinner />}>
+            <ExternalNodes />
           </Suspense>
         ),
       },

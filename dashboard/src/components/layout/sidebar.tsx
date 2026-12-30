@@ -33,6 +33,7 @@ import {
   FileUser,
   Fingerprint,
   GithubIcon,
+  Globe,
   Group,
   Key,
   Layers,
@@ -229,6 +230,11 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
               title: 'frp.title',
               url: '/frp',
               icon: Network,
+            },
+            {
+              title: 'externalNodes.title',
+              url: '/external-nodes',
+              icon: Globe,
             },
           ]
         : []),

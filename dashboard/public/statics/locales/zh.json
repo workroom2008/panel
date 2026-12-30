@@ -4330,5 +4330,9 @@
   "frp": {
     "title": "穿透管理",
     "description": "frps 客户端、映射台账、端口白名单与连接管理"
+  },
+  "externalNodes": {
+    "title": "外部节点",
+    "description": "第三方节点合并进所有用户订阅，启用/停用、排序与配置管理"
   }
 }
