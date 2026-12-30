@@ -24,7 +24,9 @@ i18n
         caches: ['localStorage'],
       },
       backend: {
-        loadPath: joinURL(import.meta.env.BASE_URL, `statics/locales/{{lng}}.json`),
+        // Cache-bust per build: locale JSON has no hashed filename, so browsers
+        // otherwise keep serving the previous release's translations.
+        loadPath: joinURL(import.meta.env.BASE_URL, `statics/locales/{{lng}}.json?v=${__BUILD_ID__}`),
       },
     },
     function (err) {

@@ -9,6 +9,9 @@ const shellJavaScript = new Set<string>()
 
 export default defineConfig({
   base: process.env.BASE_URL,
+  define: {
+    __BUILD_ID__: JSON.stringify(Date.now().toString(36)),
+  },
   clearScreen: false,
   server: {
     host: true,
