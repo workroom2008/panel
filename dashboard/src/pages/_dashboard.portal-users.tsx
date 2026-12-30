@@ -314,6 +314,11 @@ export default function PortalUsersPage() {
                                     {device.last_real_sub_ip || device.last_sub_ip ? (
                                       <>
                                         <span className="font-mono text-xs">{device.last_real_sub_ip || device.last_sub_ip}</span>
+                                        {(device.last_real_sub_ip ? device.last_real_sub_ip_location : device.last_sub_ip_location) ? (
+                                          <span className="text-muted-foreground block text-xs">
+                                            {device.last_real_sub_ip ? device.last_real_sub_ip_location : device.last_sub_ip_location}
+                                          </span>
+                                        ) : null}
                                         {(device.last_real_sub_at || device.last_sub_at) ? (
                                           <span className="text-muted-foreground block text-xs">{formatPortalDateTime(device.last_real_sub_at || device.last_sub_at)}</span>
                                         ) : null}
@@ -324,6 +329,7 @@ export default function PortalUsersPage() {
                                               {device.sub_history.map((row, index) => (
                                                 <div key={index} className="text-xs whitespace-nowrap">
                                                   <span className="font-mono">{row.ip || '—'}</span>
+                                                  {row.location ? <span className="text-muted-foreground"> · {row.location}</span> : null}
                                                   {row.client ? <span className="text-muted-foreground"> · {row.client}</span> : null}
                                                   {row.via_proxy ? <span className="text-muted-foreground"> · {t('portalUsers.viaProxy')}</span> : null}
                                                   {row.at ? <span className="text-muted-foreground block">{formatPortalDateTime(row.at)}</span> : null}
@@ -344,7 +350,17 @@ export default function PortalUsersPage() {
                                   </TableCell>
                                   <TableCell className="whitespace-nowrap">
                                     {device.online_ips && device.online_ips.length > 0 ? (
-                                      <span className="font-mono text-xs">{device.online_ips.join(', ')}</span>
+                                      <span className="block">
+                                        {(device.online_ip_locations && device.online_ip_locations.length > 0
+                                          ? device.online_ip_locations
+                                          : device.online_ips.map(ip => ({ ip, location: null }))
+                                        ).map(entry => (
+                                          <span key={entry.ip} className="block">
+                                            <span className="font-mono text-xs">{entry.ip}</span>
+                                            {entry.location ? <span className="text-muted-foreground block text-xs">{entry.location}</span> : null}
+                                          </span>
+                                        ))}
+                                      </span>
                                     ) : (
                                       <span className="text-muted-foreground text-xs">{t('portalUsers.noneYet')}</span>
                                     )}

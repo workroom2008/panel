@@ -21,6 +21,8 @@ export interface PortalApplication {
   note?: string | null
   status: ApplicationStatus | string
   apply_ip?: string | null
+  /** GeoCN offline location for apply_ip, e.g. 河南省 郑州市 金水区 · 联通; null if unknown/non-mainland. */
+  apply_ip_location?: string | null
   created_at?: string | number | null
 }
 
@@ -51,15 +53,18 @@ export interface PortalDevice {
   online_at?: string | number | null
   user_id?: number
   last_sub_ip?: string | null
+  last_sub_ip_location?: string | null
   hwids?: { hwid: string; device_os?: string | null; device_model?: string | null; last_used_at?: string | null }[]
   online_ips?: string[]
+  online_ip_locations?: { ip: string; location?: string | null }[]
   last_sub_user_agent?: string | null
   last_sub_client?: string | null
   last_sub_at?: string | number | null
   last_real_sub_ip?: string | null
+  last_real_sub_ip_location?: string | null
   last_real_sub_client?: string | null
   last_real_sub_at?: string | number | null
-  sub_history?: { ip?: string | null; client?: string | null; user_agent?: string | null; at?: string | number | null; via_proxy?: boolean }[]
+  sub_history?: { ip?: string | null; location?: string | null; client?: string | null; user_agent?: string | null; at?: string | number | null; via_proxy?: boolean }[]
   sharing_suspect?: boolean
   sharing_ips?: string[]
   sharing_reason?: string | null

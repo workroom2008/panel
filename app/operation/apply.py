@@ -68,6 +68,7 @@ from app.node.sync import sync_user
 from app.operation import BaseOperation, OperatorType
 from app.operation.pinyin_data import PINYIN
 from app.operation.user import UserOperation
+from app.utils.ip_geo import lookup as ip_location
 from app.utils.jwt import get_secret_key
 from app.utils.logger import get_logger
 
@@ -322,6 +323,7 @@ class ApplyOperation(BaseOperation):
                     "user_agent": r.user_agent,
                     "at": _iso(r.created_at),
                     "via_proxy": _is_self_ip(r.ip, self_ips),
+                    "location": None if _is_self_ip(r.ip, self_ips) else ip_location(r.ip),
                 }
                 for r in history_rows[:10]
             ]
@@ -387,17 +389,23 @@ class ApplyOperation(BaseOperation):
                 sharing_reason="；".join(sharing_reasons) or None,
                 recent_real_ips=recent_real_ips,
                 last_sub_ip=last.ip if last else None,
+                last_sub_ip_location=ip_location(last.ip) if last and not _is_self_ip(last.ip, self_ips) else None,
                 last_sub_user_agent=last.user_agent if last else None,
                 last_sub_client=client_name(last.user_agent) if last else None,
                 last_sub_at=_iso(last.created_at) if last else None,
                 # Most recent fetch that did not loop back through the
                 # proxy; this is the IP the admin actually wants to see.
                 last_real_sub_ip=last_real.ip if last_real else None,
+                last_real_sub_ip_location=ip_location(last_real.ip) if last_real else None,
                 last_real_sub_client=client_name(last_real.user_agent) if last_real else None,
                 last_real_sub_at=_iso(last_real.created_at) if last_real else None,
                 sub_history=sub_history,
                 hwids=hwids,
                 online_ips=online_ips,
+                online_ip_locations=[
+                    {"ip": ip, "location": None if _is_self_ip(ip, self_ips) else ip_location(ip)}
+                    for ip in online_ips
+                ],
             )
         return data
 
@@ -647,6 +655,7 @@ class ApplyOperation(BaseOperation):
                 "query_code": r.query_code,
                 "status": r.status.value,
                 "apply_ip": r.apply_ip,
+                "apply_ip_location": ip_location(r.apply_ip),
                 "created_at": _iso(r.created_at),
                 "reviewed_at": _iso(r.reviewed_at),
                 "reviewer_admin_id": r.reviewer_admin_id,

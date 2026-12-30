@@ -46,6 +46,17 @@ RUN chmod +x /usr/bin/pasarguard-tui
 COPY healthcheck.sh /code/healthcheck.sh
 RUN chmod +x /code/healthcheck.sh
 
+# HB custom: GeoCN offline IP-location database (mainland China, IPv4+IPv6)
+# for the application-review / portal-device admin views. Version pinned for
+# reproducible builds; bump GEOCN_VERSION to update the data. A failed
+# download fails the build on purpose -- silently shipping without the
+# database would make locations just disappear with no signal.
+ARG GEOCN_VERSION=v26.4.19
+RUN mkdir -p /code/data \
+    && curl -fL --retry 3 -o /code/data/GeoCN.mmdb \
+        "https://github.com/ljxi/GeoCN/releases/download/${GEOCN_VERSION}/GeoCN.mmdb" \
+    && test -s /code/data/GeoCN.mmdb
+
 RUN chmod +x /code/start.sh
 
 ENTRYPOINT ["/code/start.sh"]

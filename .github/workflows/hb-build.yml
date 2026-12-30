@@ -7,20 +7,22 @@ on:
     workflow_dispatch:
         inputs:
             image_tag:
-                description: "Image tag (e.g. v5.6.0-hb14)"
+                description: "Image tag (e.g. v5.6.0-hb15)"
                 required: true
-                default: "v5.6.0-hb14"
+                default: "v5.6.0-hb15"
     push:
         branches: [hb-custom]
         paths:
             - "app/**"
             - "dashboard/**"
             - "Dockerfile"
+            - "pyproject.toml"
+            - "uv.lock"
             - ".github/workflows/hb-build.yml"
 
 env:
     IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/panel
-    IMAGE_TAG: ${{ github.event.inputs.image_tag || 'v5.6.0-hb14' }}
+    IMAGE_TAG: ${{ github.event.inputs.image_tag || 'v5.6.0-hb15' }}
 
 jobs:
     build-dashboard:

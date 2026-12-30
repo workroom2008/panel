@@ -42,6 +42,7 @@ dependencies = [
     "pasarguard-node-bridge>=0.9.4",
     "nats-py>=2.16.0",
     "webauthn>=3.0.1",
+    "maxminddb>=3.3.0",
 ]
 
 [tool.ruff]

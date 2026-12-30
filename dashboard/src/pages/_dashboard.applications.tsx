@@ -146,7 +146,12 @@ export default function ApplicationsPage() {
                             {application.note || '—'}
                           </span>
                         </TableCell>
-                        <TableCell className="font-mono text-xs whitespace-nowrap">{application.apply_ip || '—'}</TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <span className="font-mono text-xs">{application.apply_ip || '—'}</span>
+                          {application.apply_ip_location ? (
+                            <span className="text-muted-foreground block text-xs">{application.apply_ip_location}</span>
+                          ) : null}
+                        </TableCell>
                         <TableCell className="whitespace-nowrap">{formatPortalDateTime(application.created_at)}</TableCell>
                         <TableCell>
                           <PortalStatusBadge status={application.status} />
