@@ -1111,7 +1111,11 @@
     "title": "用户设备",
     "updateFailed": "操作失败",
     "updateSuccess": "已保存",
-    "usedTraffic": "已用流量"
+    "usedTraffic": "已用流量",
+    "dataUsage": "已用/上限",
+    "dataLimitGb": "流量上限（GB，所有设备共用）",
+    "dataLimitHint": "所有设备合计已用 {{used}}；0 = 不限。加额度后已限速的设备自动恢复。",
+    "invalidDataLimit": "流量上限必须是非负数字（0 = 不限）"
   },
   "adminRoles": {
     "title": "管理员角色",

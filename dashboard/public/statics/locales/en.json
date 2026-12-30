@@ -1104,11 +1104,11 @@
     "noSubRecord": "No subscription fetch yet; visible after import",
     "noneYet": "None",
     "deleteDevice": "Delete device",
-    "deleteDevicePrompt": "Delete device "{{name}}"? Its subscription stops working immediately. This cannot be undone.",
+    "deleteDevicePrompt": "Delete device {{name}}? Its subscription stops working immediately. This cannot be undone.",
     "deleteDeviceSuccess": "Device deleted",
     "deleteFailed": "Delete failed",
     "deleteGroup": "Delete user",
-    "deleteGroupPrompt": "Delete user "{{name}}" and all {{count}} devices? All subscriptions stop immediately. This cannot be undone.",
+    "deleteGroupPrompt": "Delete user {{name}} and all {{count}} devices? All subscriptions stop immediately. This cannot be undone.",
     "deleteGroupSuccess": "User deleted",
     "limitBelowDeviceCount": "This user already has {{count}} devices. Lowering the limit will not remove the excess devices; disable them manually in the device list.",
     "loadFailed": "Failed to load users",
@@ -1122,7 +1122,11 @@
     "title": "Users & Devices",
     "updateFailed": "Operation failed",
     "updateSuccess": "Saved",
-    "usedTraffic": "Used traffic"
+    "usedTraffic": "Used traffic",
+    "dataUsage": "Used / limit",
+    "dataLimitGb": "Data limit (GB, shared by all devices)",
+    "dataLimitHint": "All devices combined have used {{used}}; 0 = unlimited. Limited devices recover automatically after a top-up.",
+    "invalidDataLimit": "Data limit must be a non-negative number (0 = unlimited)"
   },
   "adminRoles": {
     "title": "Admin Roles",

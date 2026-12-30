@@ -5,6 +5,8 @@ the settings schema / dashboard would touch the frontend, which is out of
 scope for this change):
   HB_PORTAL_DEVICE_LIMIT        default device slots per portal user (3)
   HB_PORTAL_EXPIRE_DAYS         default validity in days (30)
+  HB_PORTAL_DATA_LIMIT_GB       default per-person traffic cap in GB, shared
+                                across all devices (100; 0 = unlimited)
   HB_PORTAL_GROUP_IDS           comma-separated group ids for new devices
   HB_PORTAL_TEMPLATE_ID         user template whose groups new devices use
   HB_APPLY_RATE_LIMIT_PER_HOUR  public applications per IP per hour (5)
@@ -84,6 +86,11 @@ def _env_int(name: str, default: int) -> int:
 
 DEFAULT_DEVICE_LIMIT = _env_int("HB_PORTAL_DEVICE_LIMIT", 3)
 DEFAULT_EXPIRE_DAYS = _env_int("HB_PORTAL_EXPIRE_DAYS", 30)
+# Per-person cap shared by every device slot (enforced in aggregate by
+# portal_data_limit_job); 0 = unlimited. GB matches the dashboard form
+# conversion (1024**3 bytes, see dashboard/src/utils/formatByte.ts).
+DEFAULT_DATA_LIMIT_GB = _env_int("HB_PORTAL_DATA_LIMIT_GB", 100)
+GB_BYTES = 1024**3
 APPLY_RATE_LIMIT_PER_HOUR = _env_int("HB_APPLY_RATE_LIMIT_PER_HOUR", 5)
 
 
@@ -455,6 +462,15 @@ class ApplyOperation(BaseOperation):
             raise HTTPException(status_code=404, detail="Not found")
         return portal
 
+    @staticmethod
+    def _portal_used_traffic(slots: list[DeviceSlot]) -> int:
+        """Aggregate used_traffic across every device of one portal user.
+
+        The cap is per person, shared by all devices; enforcement lives in
+        portal_data_limit_job (app/jobs/review_users.py).
+        """
+        return sum(int(slot.user.used_traffic or 0) for slot in slots if slot.user is not None)
+
     async def _sync_slot_user(self, db: AsyncSession, slot: DeviceSlot, portal: PortalUser) -> None:
         """Push portal expire/status onto the slot's sub-user and sync nodes."""
         user = slot.user or await db.get(User, slot.user_id)
@@ -543,6 +559,7 @@ class ApplyOperation(BaseOperation):
             "device_limit": portal.device_limit,
             "expire": _iso(portal.expire),
             "data_limit": int(portal.data_limit or 0),
+            "used_traffic": self._portal_used_traffic(slots),
             "status": portal.status.value,
             "devices": [await self._device_dict(db, s, origin, admin_view=False) for s in slots],
         }
@@ -650,6 +667,11 @@ class ApplyOperation(BaseOperation):
         # 0 is meaningful (unlimited / never expires); only None means default.
         device_limit = payload.device_limit if payload and payload.device_limit is not None else DEFAULT_DEVICE_LIMIT
         expire_days = payload.expire_days if payload and payload.expire_days is not None else DEFAULT_EXPIRE_DAYS
+        # None = default cap, 0 = unlimited, >0 = explicit GB for this person.
+        data_limit_gb = (
+            payload.data_limit_gb if payload and payload.data_limit_gb is not None else DEFAULT_DATA_LIMIT_GB
+        )
+        data_limit = int(round(float(data_limit_gb) * GB_BYTES)) if float(data_limit_gb) > 0 else 0
         expire_at = dt.now(UTC) + td(days=int(expire_days)) if int(expire_days) > 0 else None
         if not await self._group_ids(db):
             raise HTTPException(status_code=400, detail="No available group for new device")
@@ -665,11 +687,17 @@ class ApplyOperation(BaseOperation):
             portal = existing
             portal.device_limit = int(device_limit)
             portal.expire = expire_at
+            # A reused portal row may carry a manually-set cap; only an
+            # explicit data_limit_gb in the payload overrides it.
+            if payload and payload.data_limit_gb is not None:
+                portal.data_limit = data_limit
             portal.status = PortalUserStatus.active
             await db.commit()
             await db.refresh(portal)
             owner = await self._owner_admin(db) or admin
             slots = await self._slots(db, portal.id)
+            for existing_slot in slots:
+                await self._sync_slot_user(db, existing_slot, portal)
             slot = slots[0] if slots else await self._create_device(db, portal, "设备1", owner)
             app_row.status = ApplicationStatus.approved
             app_row.reviewed_at = dt.now(UTC)
@@ -688,7 +716,7 @@ class ApplyOperation(BaseOperation):
             access_token_hash=self._token_hash(token),
             device_limit=int(device_limit),
             expire=expire_at,
-            data_limit=0,
+            data_limit=data_limit,
             status=PortalUserStatus.active,
         )
         db.add(portal)
@@ -734,6 +762,7 @@ class ApplyOperation(BaseOperation):
                     "device_limit": portal.device_limit,
                     "expire": _iso(portal.expire),
                     "data_limit": int(portal.data_limit or 0),
+                    "used_traffic": self._portal_used_traffic(slots),
                     "status": portal.status.value,
                     "created_at": _iso(portal.created_at),
                     "devices": [await self._device_dict(db, s, origin, admin_view=True) for s in slots],
@@ -762,6 +791,25 @@ class ApplyOperation(BaseOperation):
         await db.commit()
         for slot in await self._slots(db, portal.id):
             await self._sync_slot_user(db, slot, portal)
+        # Manual top-up: if the (possibly raised) per-person cap now covers
+        # aggregate usage, restore limited devices immediately instead of
+        # waiting for portal_data_limit_job's next cycle. Expired/disabled
+        # users are left alone.
+        slots = await self._slots(db, portal.id)
+        cap = int(portal.data_limit or 0)
+        if portal.status == PortalUserStatus.active and (cap == 0 or self._portal_used_traffic(slots) < cap):
+            for slot in slots:
+                user = slot.user
+                if (
+                    user is not None
+                    and slot.status == DeviceSlotStatus.active
+                    and user.status == UserStatus.limited
+                    and not user.is_expired
+                ):
+                    user.status = UserStatus.active
+                    user.last_status_change = dt.now(UTC)
+                    await db.commit()
+                    await sync_user(user)
         slots = await self._slots(db, portal.id)
         return {
             "id": portal.id,
@@ -770,6 +818,7 @@ class ApplyOperation(BaseOperation):
             "device_limit": portal.device_limit,
             "expire": _iso(portal.expire),
             "data_limit": int(portal.data_limit or 0),
+            "used_traffic": self._portal_used_traffic(slots),
             "status": portal.status.value,
             "created_at": _iso(portal.created_at),
             "devices": [await self._device_dict(db, s, origin, admin_view=True) for s in slots],

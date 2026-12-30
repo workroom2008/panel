@@ -32,6 +32,8 @@ export interface ApplicationsResponse {
 export interface ApproveApplicationPayload {
   device_limit?: number
   expire_days?: number
+  /** Per-person traffic cap in GB shared across devices; 0 = unlimited, omitted = default (100). */
+  data_limit_gb?: number
 }
 
 export interface ApproveApplicationResult {
@@ -72,7 +74,10 @@ export interface PortalUser {
   device_limit: number
   /** Unix seconds (PasarGuard user convention) or an ISO string; null = no expiry. */
   expire?: string | number | null
+  /** Per-person cap in bytes shared across all devices; 0/null = unlimited. */
   data_limit?: number | null
+  /** Aggregate used_traffic across all devices, in bytes. */
+  used_traffic?: number | null
   status: string
   created_at?: string | number | null
   devices: PortalDevice[]
@@ -82,6 +87,8 @@ export interface UpdatePortalUserPayload {
   device_limit?: number
   /** Unix seconds, matching the PasarGuard user `expire` convention. */
   expire?: number | null
+  /** Per-person cap in bytes shared across all devices; 0 = unlimited. */
+  data_limit?: number
   status?: string
 }
 

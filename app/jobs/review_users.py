@@ -1,6 +1,7 @@
 import asyncio
 from datetime import UTC, datetime as dt, timedelta as td
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import notification, scheduler
@@ -18,7 +19,15 @@ from app.db.crud.user import (
     start_users_expire,
     update_users_status,
 )
-from app.db.models import ReminderType, User, UserStatus
+from app.db.models import (
+    DeviceSlot,
+    DeviceSlotStatus,
+    PortalUser,
+    PortalUserStatus,
+    ReminderType,
+    User,
+    UserStatus,
+)
 from app.jobs.dependencies import SYSTEM_ADMIN
 from app.models.settings import OnHoldTimeoutAction, Webhook
 from app.models.user import UserNotificationResponse
@@ -107,6 +116,91 @@ async def limit_users_job():
     async with GetDB() as db:
         if limited_users := await get_active_to_limited_users(db):
             await apply_status_changes(db, limited_users, UserStatus.limited)
+
+
+async def portal_data_limit_job():
+    """HB custom: per-person traffic cap shared across a portal user's devices.
+
+    PortalUser.data_limit caps the SUM of used_traffic over all device
+    sub-users (0 = unlimited). Each sub-user also carries the same value as
+    its own data_limit, so limit_users_job already catches a single device
+    reaching the cap; this job catches several devices reaching it together
+    and restores limited devices once aggregate usage is back under the cap
+    (e.g. after an admin manually raises it). Only active -> limited and
+    limited -> active transitions are made: expired/disabled/on_hold users
+    and disabled portals/slots are never touched.
+    """
+    async with GetDB() as db:
+        rows = (
+            await db.execute(
+                select(
+                    PortalUser.id,
+                    PortalUser.data_limit,
+                    PortalUser.status,
+                    DeviceSlot.status,
+                    User.id,
+                    User.used_traffic,
+                    User.status,
+                    User.data_limit,
+                )
+                .join(DeviceSlot, DeviceSlot.portal_user_id == PortalUser.id)
+                .join(User, User.id == DeviceSlot.user_id)
+            )
+        ).all()
+        if not rows:
+            return
+
+        portals: dict[int, dict] = {}
+        for portal_id, cap, portal_status, slot_status, user_id, used, user_status, user_cap in rows:
+            entry = portals.setdefault(
+                portal_id, {"cap": int(cap or 0), "status": portal_status, "total": 0, "devices": []}
+            )
+            entry["total"] += int(used or 0)
+            entry["devices"].append((slot_status, user_id, int(used or 0), user_status, user_cap))
+
+        to_limit_ids: list[int] = []
+        to_restore_ids: list[int] = []
+        for entry in portals.values():
+            if entry["status"] != PortalUserStatus.active:
+                continue
+            over_cap = entry["cap"] > 0 and entry["total"] >= entry["cap"]
+            for slot_status, user_id, used, user_status, user_cap in entry["devices"]:
+                if slot_status != DeviceSlotStatus.active:
+                    continue
+                if over_cap and user_status == UserStatus.active:
+                    to_limit_ids.append(user_id)
+                elif (
+                    not over_cap
+                    and user_status == UserStatus.limited
+                    # Don't fight limit_users_job: a device individually over
+                    # its own cap stays limited even if the aggregate is not.
+                    and not (user_cap and int(user_cap) > 0 and used >= int(user_cap))
+                ):
+                    to_restore_ids.append(user_id)
+
+        for user_ids, status in ((to_limit_ids, UserStatus.limited), (to_restore_ids, UserStatus.active)):
+            if not user_ids:
+                continue
+            users = list(
+                (await db.execute(select(User).where(User.id.in_(user_ids)))).unique().scalars().all()
+            )
+            # Load the relations node sync / notifications need, same as the
+            # other review jobs' select statement.
+            await reload_review_users(db, user_ids)
+            if status == UserStatus.active:
+                # apply_status_changes only writes status for expired/limited;
+                # restoring needs the DB write done explicitly. Expired users
+                # were filtered by status above, but re-check expiry here so a
+                # just-expired user is not resurrected.
+                users = [user for user in users if not user.is_expired]
+                if not users:
+                    continue
+                await update_users_status(db, users, UserStatus.active)
+                await sync_users(users)
+                for db_user in users:
+                    await _notify_status_change(db_user, UserStatus.active)
+            else:
+                await apply_status_changes(db, users, status)
 
 
 async def remove_on_hold_users(db: AsyncSession, db_users: list[User]):
@@ -240,7 +334,7 @@ async def days_left_notification_job():
 
 if runtime_settings.role.runs_scheduler:
     now = dt.now(UTC)
-    interval = int(job_settings.review_users_interval / 5)
+    interval = int(job_settings.review_users_interval / 6)
 
     # Register each job separately
     scheduler.add_job(
@@ -291,5 +385,15 @@ if runtime_settings.role.runs_scheduler:
         max_instances=1,
         start_date=now + td(seconds=interval * 4),
         id="days_left_notification",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        portal_data_limit_job,
+        "interval",
+        seconds=job_settings.review_users_interval,
+        coalesce=True,
+        max_instances=1,
+        start_date=now + td(seconds=interval * 5),
+        id="portal_data_limit",
         replace_existing=True,
     )

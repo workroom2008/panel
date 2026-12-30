@@ -15,7 +15,7 @@ import { PortalStatusBadge } from '@/features/portal/components/portal-shared'
 import { formatPortalDateTime, portalDateToMs } from '@/features/portal/portal-format'
 import { cn } from '@/lib/utils'
 import { getPortalErrorMessage, useDeletePortalDevice, useDeletePortalUser, usePortalUsers, useSetPortalDeviceEnabled, useUpdatePortalUser, type PortalDevice, type PortalUser, type UpdatePortalUserPayload } from '@/service/portal'
-import { formatBytes } from '@/utils/formatByte'
+import { bytesToFormGigabytes, formatBytes, formGigabytesToBytes } from '@/utils/formatByte'
 import { AlertTriangle, ChevronDown, Power, RefreshCw, Search, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -39,6 +39,7 @@ export default function PortalUsersPage() {
   const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set())
   const [editing, setEditing] = useState<PortalUser | null>(null)
   const [deviceLimit, setDeviceLimit] = useState('')
+  const [dataLimitGb, setDataLimitGb] = useState('')
   const [expireDate, setExpireDate] = useState('')
   const [initialExpireDate, setInitialExpireDate] = useState('')
   const [togglingGroup, setTogglingGroup] = useState<PortalUser | null>(null)
@@ -63,6 +64,7 @@ export default function PortalUsersPage() {
 
   const openEdit = (user: PortalUser) => {
     setDeviceLimit(String(user.device_limit))
+    setDataLimitGb(String(bytesToFormGigabytes(user.data_limit)))
     const expireMs = portalDateToMs(user.expire)
     const initialDate = expireMs ? toDateInputValue(expireMs) : ''
     setExpireDate(initialDate)
@@ -86,8 +88,15 @@ export default function PortalUsersPage() {
       toast.error(t('portalUsers.invalidDeviceLimit'))
       return
     }
+    const parsedDataLimitGb = Number(dataLimitGb)
+    if (dataLimitGb.trim() === '' || !Number.isFinite(parsedDataLimitGb) || parsedDataLimitGb < 0) {
+      toast.error(t('portalUsers.invalidDataLimit'))
+      return
+    }
     const payload: UpdatePortalUserPayload = {}
     if (parsedEditingLimit !== editing.device_limit) payload.device_limit = parsedEditingLimit
+    const dataLimitBytes = formGigabytesToBytes(parsedDataLimitGb, editing.data_limit)
+    if (dataLimitBytes !== undefined && dataLimitBytes !== (editing.data_limit ?? 0)) payload.data_limit = dataLimitBytes
     if (!expireDate && initialExpireDate) {
       payload.expire = null
     } else if (expireDate && expireDate !== initialExpireDate) {
@@ -233,12 +242,12 @@ export default function PortalUsersPage() {
                         <span className="text-muted-foreground">{t('portalUsers.expire')}: </span>
                         <span className={cn(isExpired && 'text-destructive font-medium')}>{expireMs ? formatPortalDateTime(user.expire) : t('unlimited')}</span>
                       </span>
-                      {user.data_limit ? (
-                        <span className="whitespace-nowrap">
-                          <span className="text-muted-foreground">{t('portalUsers.dataLimit')}: </span>
-                          {formatBytes(user.data_limit)}
+                      <span className="whitespace-nowrap">
+                        <span className="text-muted-foreground">{t('portalUsers.dataUsage')}: </span>
+                        <span className={cn(user.data_limit && (user.used_traffic ?? 0) >= user.data_limit && 'text-destructive font-medium')}>
+                          {formatBytes(user.used_traffic ?? 0)} / {user.data_limit ? formatBytes(user.data_limit) : t('unlimited')}
                         </span>
-                      ) : null}
+                      </span>
                     </div>
 
                     <div className="flex shrink-0 gap-2">
@@ -418,6 +427,32 @@ export default function PortalUsersPage() {
                   <span>{t('portalUsers.limitBelowDeviceCount', { count: editingDeviceCount })}</span>
                 </p>
               ) : null}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="portal-data-limit">{t('portalUsers.dataLimitGb')}</Label>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  id="portal-data-limit"
+                  type="number"
+                  min={0}
+                  step="any"
+                  inputMode="decimal"
+                  value={dataLimitGb}
+                  onChange={event => setDataLimitGb(event.target.value)}
+                  className="min-w-0 flex-1"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setDataLimitGb(String((Number(dataLimitGb) || 0) + 100))}
+                >
+                  +100 GB
+                </Button>
+              </div>
+              <p className="text-muted-foreground text-xs">
+                {t('portalUsers.dataLimitHint', { used: formatBytes(editing?.used_traffic ?? 0) })}
+              </p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="portal-expire-date">{t('portalUsers.expireDate')}</Label>

@@ -40,6 +40,9 @@ class ApprovePayload(BaseModel):
     # 0 = unlimited devices / never expires; omitted = defaults (3 / 30 days).
     device_limit: int | None = Field(default=None, ge=0, le=100)
     expire_days: int | None = Field(default=None, ge=0, le=3650)
+    # Per-person traffic cap in GB shared across devices; omitted = default
+    # (HB_PORTAL_DATA_LIMIT_GB, 100), 0 = unlimited.
+    data_limit_gb: float | None = Field(default=None, ge=0, le=1_000_000)
 
 
 class PortalUserUpdate(BaseModel):
