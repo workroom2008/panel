@@ -55,6 +55,18 @@ export interface PortalDevice {
   last_sub_ip?: string | null
   last_sub_ip_location?: string | null
   hwids?: { hwid: string; device_os?: string | null; device_model?: string | null; last_used_at?: string | null }[]
+  /** Presumed devices clustered server-side from fetch client+city+ISP (no real HWID from stock clients). */
+  inferred_devices?: {
+    client?: string | null
+    location?: string | null
+    isp?: string | null
+    ips: string[]
+    ip_count: number
+    fetch_count: number
+    first_seen?: string | null
+    last_seen?: string | null
+    online: boolean
+  }[]
   online_ips?: string[]
   online_ip_locations?: { ip: string; location?: string | null }[]
   last_sub_user_agent?: string | null

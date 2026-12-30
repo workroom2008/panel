@@ -69,6 +69,7 @@ from app.operation import BaseOperation, OperatorType
 from app.operation.pinyin_data import PINYIN
 from app.operation.user import UserOperation
 from app.utils.ip_geo import lookup as ip_location
+from app.utils.ip_geo import lookup_detail as ip_location_detail
 from app.utils.jwt import get_secret_key
 from app.utils.logger import get_logger
 
@@ -168,6 +169,131 @@ def _is_self_ip(ip: str | None, self_ips: set[str]) -> bool:
     except ValueError:
         return False
     return parsed.is_loopback or parsed.is_unspecified or parsed.is_link_local
+
+
+def _ip_prefix(ip: str) -> str:
+    """Coarse network prefix used when GeoCN has no city for an IP."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    bits = 24 if addr.version == 4 else 64
+    return str(ipaddress.ip_network(f"{ip}/{bits}", strict=False))
+
+
+def _aware(value) -> dt | None:
+    if value is None:
+        return None
+    if isinstance(value, dt) and value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value if isinstance(value, dt) else None
+
+
+def infer_devices(history_rows, online_real_ips: list[str], self_ips: set[str]) -> list[dict]:
+    """Cluster subscription fetches into presumed devices (display only).
+
+    Stock clients (FlClash/v2rayNG/CMFA/Shadowrocket...) never send X-HWID,
+    so a real hardware id is unavailable; instead group real-IP fetches by
+    client name + city (fallback province, then IP prefix) + ISP. Same key
+    is treated as the same presumed device: a home IP change keeps city/ISP,
+    while a different city or client shows up as another device. Online IPs
+    join a cluster by exact IP or same city+ISP; unmatched online IPs form
+    their own '在线连接' entry. Nothing here blocks anything.
+    """
+    clusters: dict[tuple, dict] = {}
+    for row in history_rows:  # newest first
+        ip = row.ip
+        if not ip or _is_self_ip(ip, self_ips):
+            continue
+        detail = ip_location_detail(ip)
+        if detail and detail.get("internal"):
+            continue
+        client = client_name(row.user_agent)
+        place = None
+        isp = None
+        if detail:
+            place = detail.get("city") or detail.get("province")
+            isp = detail.get("isp")
+        if not place:
+            place = _ip_prefix(ip)
+        key = (client or "", place, isp or "")
+        seen_at = _aware(row.created_at)
+        cluster = clusters.get(key)
+        if cluster is None:
+            cluster = clusters[key] = {
+                "client": client,
+                "location": ip_location(ip),
+                "isp": isp,
+                "_place": place,
+                "_ips": [],
+                "fetch_count": 0,
+                "first_seen": seen_at,
+                "last_seen": seen_at,
+                "online": False,
+            }
+        cluster["fetch_count"] += 1
+        if ip not in cluster["_ips"]:
+            cluster["_ips"].append(ip)
+        if seen_at is not None:
+            if cluster["first_seen"] is None or seen_at < cluster["first_seen"]:
+                cluster["first_seen"] = seen_at
+            if cluster["last_seen"] is None or seen_at > cluster["last_seen"]:
+                cluster["last_seen"] = seen_at
+                cluster["location"] = ip_location(ip) or cluster["location"]
+
+    for ip in online_real_ips:
+        detail = ip_location_detail(ip)
+        if detail and detail.get("internal"):
+            continue
+        place = (detail.get("city") or detail.get("province")) if detail else None
+        isp = detail.get("isp") if detail else None
+        match = None
+        for cluster in clusters.values():
+            if ip in cluster["_ips"]:
+                match = cluster
+                break
+        if match is None and place:
+            for cluster in clusters.values():
+                if cluster["_place"] == place and (cluster["isp"] or None) == (isp or None):
+                    match = cluster
+                    break
+        if match is None:
+            key = ("", place or _ip_prefix(ip), isp or "", "online")
+            match = clusters.get(key)
+            if match is None:
+                match = clusters[key] = {
+                    "client": "在线连接",
+                    "location": ip_location(ip),
+                    "isp": isp,
+                    "_place": place or _ip_prefix(ip),
+                    "_ips": [],
+                    "fetch_count": 0,
+                    "first_seen": None,
+                    "last_seen": None,
+                    "online": True,
+                }
+        match["online"] = True
+        if ip not in match["_ips"]:
+            match["_ips"].insert(0, ip)
+
+    devices = []
+    for cluster in clusters.values():
+        devices.append(
+            {
+                "client": cluster["client"],
+                "location": cluster["location"],
+                "isp": cluster["isp"],
+                "ips": cluster["_ips"][:5],
+                "ip_count": len(cluster["_ips"]),
+                "fetch_count": cluster["fetch_count"],
+                "first_seen": _iso(cluster["first_seen"]),
+                "last_seen": _iso(cluster["last_seen"]),
+                "online": cluster["online"],
+            }
+        )
+    # Online-only entries have no last_seen; treat them as most recent.
+    devices.sort(key=lambda d: (d["last_seen"] is None, d["last_seen"] or ""), reverse=True)
+    return devices
 
 
 def _iso(value) -> str | None:
@@ -302,7 +428,7 @@ class ApplyOperation(BaseOperation):
                     select(UserSubscriptionUpdate)
                     .where(UserSubscriptionUpdate.user_id == user.id)
                     .order_by(UserSubscriptionUpdate.created_at.desc(), UserSubscriptionUpdate.id.desc())
-                    .limit(50)
+                    .limit(200)
                 )
                 history_rows = list((await db.execute(stmt)).scalars().all())
                 # Node host addresses are this server itself; a fetch from
@@ -376,11 +502,23 @@ class ApplyOperation(BaseOperation):
                 except Exception as err:
                     logger.warning("Online IP lookup for user %s failed: %s", user.id, err)
             online_real_ips = [ip for ip in online_ips if not _is_self_ip(ip, self_ips)]
+            inferred_devices = infer_devices(history_rows, online_real_ips, self_ips)
             sharing_reasons: list[str] = []
             if len(recent_real_ips) >= 3:
                 sharing_reasons.append(f"24h内{len(recent_real_ips)}个不同真实IP拉订阅")
             if len(online_real_ips) >= 2:
                 sharing_reasons.append(f"当前{len(online_real_ips)}个IP同时在线")
+            # Presumed devices active in the last 7 days. One person using
+            # phone+computer on one slot also shows 2, so this is a hint for
+            # the admin, never a block.
+            week_ago = dt.now(UTC) - td(days=7)
+            active_inferred = [
+                d
+                for d in inferred_devices
+                if d["online"] or (d["last_seen"] and dt.fromisoformat(d["last_seen"]) >= week_ago)
+            ]
+            if len(active_inferred) >= 2:
+                sharing_reasons.append(f"近7天出现{len(active_inferred)}台推测设备（推测，仅供参考）")
             sharing_ips = list(dict.fromkeys(recent_real_ips + online_real_ips))
             data.update(
                 user_id=slot.user_id,
@@ -401,6 +539,7 @@ class ApplyOperation(BaseOperation):
                 last_real_sub_at=_iso(last_real.created_at) if last_real else None,
                 sub_history=sub_history,
                 hwids=hwids,
+                inferred_devices=inferred_devices,
                 online_ips=online_ips,
                 online_ip_locations=[
                     {"ip": ip, "location": None if _is_self_ip(ip, self_ips) else ip_location(ip)}

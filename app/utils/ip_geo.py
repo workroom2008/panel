@@ -79,35 +79,52 @@ def _get_area_codes() -> dict[str, str]:
     return codes
 
 
-def _format_location(record: dict) -> str | None:
+def _detail_from_record(record: dict) -> dict:
+    """Structured fields from a GeoCN record; names may be None."""
     code = str(record.get("division_code") or "").strip()
-    parts: list[str] = []
+    province = city = district = None
     if len(code) == 6 and code.isdigit():
         codes = _get_area_codes()
-        for candidate in (code[:2] + "0000", code[:4] + "00", code):
-            name = codes.get(candidate)
-            # Skip duplicates: 北京市/北京市/朝阳区 -> 北京市 朝阳区;
-            # also skip a district-level code that is really the city
-            # itself (xx0100 style records repeat the city name).
-            if name and name not in parts:
-                parts.append(name)
+        province = codes.get(code[:2] + "0000")
+        city = codes.get(code[:4] + "00")
+        district = codes.get(code)
+        # xx0100-style records repeat the city as the district; drop the
+        # duplicate so callers do not show 郑州市 郑州市.
+        if district == city:
+            district = None
+    return {
+        "province": province,
+        "city": city,
+        "district": district,
+        "isp": str(record.get("isp") or "").strip() or None,
+        "type": str(record.get("type") or "").strip() or None,
+        "internal": False,
+    }
+
+
+def _format_detail(detail: dict) -> str | None:
+    parts: list[str] = []
+    for name in (detail.get("province"), detail.get("city"), detail.get("district")):
+        # Skip duplicates: 北京市/北京市/朝阳区 -> 北京市 朝阳区.
+        if name and name not in parts:
+            parts.append(name)
     location = " ".join(parts)
-    isp = str(record.get("isp") or "").strip()
-    net_type = str(record.get("type") or "").strip()
-    suffix = " ".join(p for p in (isp, net_type) if p)
+    suffix = " ".join(p for p in (detail.get("isp"), detail.get("type")) if p)
     if location and suffix:
         return f"{location} · {suffix}"
     return location or suffix or None
 
 
 @lru_cache(maxsize=4096)
-def _lookup_cached(ip: str) -> str | None:
+def _lookup_detail_cached(ip: str) -> tuple | None:
+    """Cached as a tuple of items (dicts are not hashable for lru_cache
+    return sharing; callers get a fresh dict from lookup_detail)."""
     try:
         addr = ipaddress.ip_address(ip)
     except ValueError:
         return None
     if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_unspecified:
-        return "内网"
+        return (("province", None), ("city", None), ("district", None), ("isp", None), ("type", None), ("internal", True))
     reader = _get_reader()
     if reader is None:
         return None
@@ -117,11 +134,27 @@ def _lookup_cached(ip: str) -> str | None:
         return None
     if not record or not isinstance(record, dict):
         return None
-    return _format_location(record)
+    return tuple(_detail_from_record(record).items())
+
+
+def lookup_detail(ip: str | None) -> dict | None:
+    """Structured lookup: {province, city, district, isp, type, internal}.
+
+    Names/isp/type may be None individually. Internal/reserved IPs return a
+    dict with internal=True and the rest None. Unknown/non-mainland IPs,
+    invalid input and a missing mmdb return None.
+    """
+    if not ip or not isinstance(ip, str):
+        return None
+    cached = _lookup_detail_cached(ip.strip())
+    return dict(cached) if cached is not None else None
 
 
 def lookup(ip: str | None) -> str | None:
     """Return e.g. '河南省 郑州市 金水区 · 联通', '内网', or None."""
-    if not ip or not isinstance(ip, str):
+    detail = lookup_detail(ip)
+    if detail is None:
         return None
-    return _lookup_cached(ip.strip())
+    if detail.get("internal"):
+        return "内网"
+    return _format_detail(detail)

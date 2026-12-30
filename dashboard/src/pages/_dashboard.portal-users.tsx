@@ -282,7 +282,7 @@ export default function PortalUsersPage() {
                                 <TableHead>{t('portalUsers.lastSubIp')}</TableHead>
                                 <TableHead>{t('portalUsers.client')}</TableHead>
                                 <TableHead>{t('portalUsers.onlineIp')}</TableHead>
-                                <TableHead>{t('portalUsers.hwid')}</TableHead>
+                                <TableHead>{t('portalUsers.deviceIdentity')}</TableHead>
                                 <TableHead>{t('applications.subscriptionUrl')}</TableHead>
                                 <TableHead className="text-right">{t('actions')}</TableHead>
                               </TableRow>
@@ -365,7 +365,7 @@ export default function PortalUsersPage() {
                                       <span className="text-muted-foreground text-xs">{t('portalUsers.noneYet')}</span>
                                     )}
                                   </TableCell>
-                                  <TableCell className="max-w-[200px]">
+                                  <TableCell className="max-w-[240px]">
                                     {device.hwids && device.hwids.length > 0 ? (
                                       device.hwids.map(h => (
                                         <span key={h.hwid} className="block truncate font-mono text-xs" title={h.hwid}>
@@ -373,8 +373,24 @@ export default function PortalUsersPage() {
                                           {h.device_model || h.device_os ? <span className="text-muted-foreground"> ({h.device_model || h.device_os})</span> : null}
                                         </span>
                                       ))
+                                    ) : device.inferred_devices && device.inferred_devices.length > 0 ? (
+                                      <span className="block space-y-1" title={t('portalUsers.inferredHint')}>
+                                        {device.inferred_devices.map((d, index) => (
+                                          <span key={index} className="block text-xs">
+                                            {d.online ? (
+                                              <span className="mr-1 inline-block h-2 w-2 rounded-full bg-green-500 align-middle" title={t('portalUsers.online')} />
+                                            ) : null}
+                                            <span>{[d.client, d.location].filter(Boolean).join(' · ') || d.ips[0] || '—'}</span>
+                                            {d.online ? <span className="text-green-600 dark:text-green-400"> · {t('portalUsers.online')}</span> : null}
+                                            <span className="text-muted-foreground block">
+                                              {d.last_seen ? formatPortalDateTime(d.last_seen) : t('portalUsers.onlineNow')}
+                                              {d.ip_count > 1 ? ` · ${t('portalUsers.ipCount', { count: d.ip_count })}` : null}
+                                            </span>
+                                          </span>
+                                        ))}
+                                      </span>
                                     ) : (
-                                      <span className="text-muted-foreground text-xs">{t('portalUsers.hwidNotReported')}</span>
+                                      <span className="text-muted-foreground text-xs">{t('portalUsers.noDeviceRecord')}</span>
                                     )}
                                   </TableCell>
                                   <TableCell>
